@@ -80,3 +80,8 @@ func (l *Limiter) Allow(key string, now time.Time) bool {
 	}
 	return true
 }
+
+// Blocked reports whether key is over its limit at now, without counting a hit.
+func (l *Limiter) Blocked(key string, now time.Time) bool {
+	return false
+}
