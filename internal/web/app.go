@@ -63,6 +63,23 @@ const (
 	anonymousMailWindow = 24 * time.Hour
 )
 
+// anonymousMailKey is the one key of the budget: it counts the whole site.
+const anonymousMailKey = "anonymous-mail"
+
+// chargeAnonymousMail spends one unit of the site-wide budget for an email the
+// named flow without login may queue, whether or not one ends up queued (the
+// answer must not tell which requests queue). It is the last limiter a flow
+// checks, so a request another limiter or the validation refused spends nothing.
+// A refusal is logged as an Error, with the action and nothing about the person,
+// because it means the budget is spent and the operator should look.
+func (a *App) chargeAnonymousMail(c *gin.Context, action string, now time.Time) bool {
+	if a.Limits.AnonymousMail.Allow(anonymousMailKey, now) {
+		return true
+	}
+	a.Log.Error("anonymous email budget spent", "action", action)
+	return false
+}
+
 // NewApp builds an App from a validated configuration. It panics if the
 // embedded static or template tree cannot be read or parsed: both are compiled
 // into the binary, so a failure is a programming error, not a runtime
