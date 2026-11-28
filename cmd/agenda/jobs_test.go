@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -128,6 +129,32 @@ func stubDaily(t *testing.T, reminders func() (int, error), purge func() (int, e
 	sendPasswordReminders = func(context.Context, domain.Store, string, time.Time) (int, error) { return reminders() }
 	purgeUnconfirmedSignups = func(context.Context, domain.Store, time.Time) (int, error) { return purge() }
 	t.Cleanup(func() { sendPasswordReminders, purgeUnconfirmedSignups = oldSend, oldPurge })
+}
+
+// A purge that failed on some accounts still purged the others, and returns
+// both: the error line carries the count, so the operator sees how many went.
+func TestDailyLoopLogsTheCountOfAPartlyFailedPurge(t *testing.T) {
+	setJobIntervals(t, time.Hour, time.Hour)
+	stubDaily(t,
+		func() (int, error) { return 0, nil },
+		func() (int, error) { return 7, errors.New("one account failed") })
+	var logs jobLogBuf
+	wait := runJob(t, func(ctx context.Context) { dailyLoop(ctx, jobLogger(&logs), nil, "") })
+
+	const msg = "daily: unconfirmed signups failed"
+	waitJobs(t, "the purge error line", func() bool { return strings.Contains(logs.String(), msg) })
+	wait()
+
+	for _, line := range strings.Split(logs.String(), "\n") {
+		if !strings.Contains(line, msg) {
+			continue
+		}
+		for _, want := range []string{"level=ERROR", "count=7", "one account failed"} {
+			if !strings.Contains(line, want) {
+				t.Errorf("the purge error line does not contain %q: %s", want, line)
+			}
+		}
+	}
 }
 
 func TestDailyLoopRunsTheOtherStepWhenOneStepPanics(t *testing.T) {
