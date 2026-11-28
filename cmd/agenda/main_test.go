@@ -103,9 +103,9 @@ const unreachableURI = "mongodb://dbuser:" + uriSecret + "@127.0.0.1:1/?directCo
 
 const uriSecret = "uri-secret-7f3a"
 
-// prodSMTP is the SMTP setting production needs: a host and a login (TLS and
+// prodSMTP is the setting production needs: a trusted proxy CIDR, an SMTP host and a login (TLS and
 // authentication are mandatory there). Nothing connects to it.
-var prodSMTP = []string{"SMTP_HOST", "smtp.example", "SMTP_USERNAME", "smtp-user-9b2e", "SMTP_PASSWORD", "smtp-pass-9b2e"}
+var prodSMTP = []string{"TRUSTED_PROXY_CIDRS", "10.0.0.0/8", "SMTP_HOST", "smtp.example", "SMTP_USERNAME", "smtp-user-9b2e", "SMTP_PASSWORD", "smtp-pass-9b2e"}
 
 // mongoEnv returns MONGO_URI and MONGO_DB for a run on a database of its own,
 // which is dropped when the test ends. Without MONGO_TEST_URI the test is
@@ -157,7 +157,7 @@ func TestRunServeWithoutMongoURIFails(t *testing.T) {
 	for _, args := range [][]string{nil, {"serve"}} {
 		var stdout, stderr bytes.Buffer
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		code := run(ctx, args, getenvOf("APP_ORIGIN", "http://"+addr, "APP_ADDR", addr), nil, &stdout, &stderr)
+		code := run(ctx, args, getenvOf("APP_ORIGIN", "http://"+addr, "APP_ADDR", addr, "TRUSTED_PROXY_CIDRS", "10.0.0.0/8"), nil, &stdout, &stderr)
 		cancel()
 		if code != 1 {
 			t.Errorf("run(%v) = %d, want 1", args, code)
@@ -175,7 +175,7 @@ func TestRunServeRejectedMongoURIIsNotEchoed(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	env := getenvOf("APP_ORIGIN", "http://"+addr, "APP_ADDR", addr,
+	env := getenvOf("APP_ORIGIN", "http://"+addr, "APP_ADDR", addr, "TRUSTED_PROXY_CIDRS", "10.0.0.0/8",
 		"MONGO_URI", "postgres://dbuser:uri-secret@db.example:5432/agenda")
 	if code := run(ctx, []string{"serve"}, env, nil, &stdout, &stderr); code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
