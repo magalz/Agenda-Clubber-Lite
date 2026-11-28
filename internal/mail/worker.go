@@ -2,8 +2,10 @@ package mail
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"time"
 
 	"github.com/magalz/agenda-clubber-lite/internal/domain"
@@ -107,7 +109,7 @@ func (w *Worker) RunOnce(ctx context.Context) (sent, failed int, err error) {
 // and recorded as sent, and the error when it could not record the result.
 func (w *Worker) deliver(ctx context.Context, m domain.OutboxMessage) (bool, error) {
 	sendCtx, cancel := context.WithTimeout(ctx, orDefault(w.SendTimeout, defaultSendTimeout))
-	sendErr := w.Sender.Send(sendCtx, m)
+	sendErr := w.send(sendCtx, m)
 	cancel()
 
 	// A shutdown that canceled ctx during the send must not lose the result.
@@ -142,9 +144,38 @@ func (w *Worker) deliver(ctx context.Context, m domain.OutboxMessage) (bool, err
 	if retryAt != nil {
 		w.log().Warn("mail: send failed, will retry", "id", m.ID, "attempt", attempt, "retry_at", *retryAt, "error", sendErr)
 	} else {
-		w.log().Warn("mail: send failed, giving up", "id", m.ID, "attempt", attempt, "gave_up", true, "error", sendErr)
+		w.log().Error("mail: send failed, giving up", "id", m.ID, "attempt", attempt, "gave_up", true, "error", sendErr)
 	}
 	return false, nil
+}
+
+// errSendPanicked is what a message records when its Send panicked. It is fixed
+// text: the panic value may carry personal data and the outbox stores it.
+var errSendPanicked = errors.New("mail: send panicked")
+
+// send calls Sender.Send. A panic is logged at Error with the message ID, the
+// panic value and the stack, and counts as a failed send, so one bad message
+// does not stop the outbox.
+func (w *Worker) send(ctx context.Context, m domain.OutboxMessage) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			w.log().Error("mail: send panicked", "id", m.ID, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+			err = errSendPanicked
+		}
+	}()
+	return w.Sender.Send(ctx, m)
+}
+
+// runGuarded is RunOnce under a recover, for a panic outside Send (the store, say):
+// it is logged at Error with the stack and the next poll goes on.
+func (w *Worker) runGuarded(ctx context.Context) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			w.log().Error("mail: outbox run panicked", "job", "outbox", "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+		}
+	}()
+	_, _, err = w.RunOnce(ctx)
+	return err
 }
 
 // Run calls RunOnce at once and then every Interval, until ctx is canceled. It
@@ -154,7 +185,7 @@ func (w *Worker) Run(ctx context.Context) {
 	ticker := time.NewTicker(orDefault(w.Interval, defaultInterval))
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		if _, _, err := w.RunOnce(ctx); err != nil && ctx.Err() == nil {
+		if err := w.runGuarded(ctx); err != nil && ctx.Err() == nil {
 			w.log().Error("mail: outbox run failed", "error", err)
 		}
 		select {

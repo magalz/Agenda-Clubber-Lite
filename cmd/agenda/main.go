@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -344,23 +345,31 @@ func dailyLoop(ctx context.Context, log *slog.Logger, store domain.Store, origin
 	defer ticker.Stop()
 	for {
 		now := time.Now().UTC()
-		n, err := sendPasswordReminders(ctx, store, origin, now)
+		var n int
+		var err error
+		if guard(log, "daily-password-reminders", func() { n, err = sendPasswordReminders(ctx, store, origin, now) }) {
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				log.Error("daily: password reminders failed", "err", err)
+			} else {
+				log.Info("daily: password reminders sent", "count", n)
+			}
+		}
+		var purged int
+		if guard(log, "daily-unconfirmed-signups", func() { purged, err = purgeUnconfirmedSignups(ctx, store, now) }) {
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				log.Error("daily: unconfirmed signups failed", "err", err)
+			} else {
+				log.Info("daily: unconfirmed signups purged", "count", purged)
+			}
+		}
 		if ctx.Err() != nil {
 			return
-		}
-		if err != nil {
-			log.Error("daily: password reminders failed", "err", err)
-		} else {
-			log.Info("daily: password reminders sent", "count", n)
-		}
-		purged, err := purgeUnconfirmedSignups(ctx, store, now)
-		if ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			log.Error("daily: unconfirmed signups failed", "err", err)
-		} else {
-			log.Info("daily: unconfirmed signups purged", "count", purged)
 		}
 		select {
 		case <-ctx.Done():
@@ -370,13 +379,27 @@ func dailyLoop(ctx context.Context, log *slog.Logger, store domain.Store, origin
 	}
 }
 
+// guard runs fn and reports whether it returned. A panic is logged at Error with
+// the job's name, the panic value and the stack, and the caller goes on: a bug in
+// one pass of a job must not take the process down. The value is logged with
+// fmt.Sprint and nothing else of the job's data is.
+func guard(log *slog.Logger, job string, fn func()) (ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error("job panicked", "job", job, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+		}
+	}()
+	fn()
+	return true
+}
+
 // purgeLoop removes the expired rows at once and then every cleanupInterval,
 // until ctx is canceled.
 func purgeLoop(ctx context.Context, log *slog.Logger, repos domain.Repos) {
 	ticker := time.NewTicker(cleanupInterval)
 	defer ticker.Stop()
 	for {
-		purgeExpired(ctx, log, repos)
+		guard(log, "cleanup", func() { purgeExpired(ctx, log, repos) })
 		select {
 		case <-ctx.Done():
 			return
