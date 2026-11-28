@@ -100,6 +100,10 @@ func profileLinkToken(t *testing.T, text string) string {
 	return raw
 }
 
+// profileHashed gives a test user the argon2id hash of loginPassword, which the
+// email change asks for.
+func profileHashed(u *domain.User) { u.PasswordHash = loginHash() }
+
 // profileTokensGone fails unless no token is left in the test database.
 func profileTokensGone(t *testing.T, s domain.Store) {
 	t.Helper()
@@ -224,8 +228,8 @@ func TestUpdateProfileRefusesControlCharactersInName(t *testing.T) {
 
 func TestRequestEmailChangeRefusesOwnAddress(t *testing.T) {
 	s := newTestStore(t)
-	u := insertActiveUser(t, s, "ana@example.com")
-	fe := profileFieldErrors(t, RequestEmailChange(t.Context(), s, signupOrigin, u, "  ANA@Example.com ", testNow))
+	u := insertActiveUser(t, s, "ana@example.com", profileHashed)
+	fe := profileFieldErrors(t, RequestEmailChange(t.Context(), s, signupOrigin, u, "  ANA@Example.com ", loginPassword, testNow))
 	if len(fe) != 1 || fe["email"] != "este já é o seu e-mail" {
 		t.Errorf("field errors = %v, want only email with the own-address message", fe)
 	}
@@ -235,14 +239,45 @@ func TestRequestEmailChangeRefusesOwnAddress(t *testing.T) {
 	}
 }
 
+func TestRequestEmailChangeNeedsTheCurrentPassword(t *testing.T) {
+	for _, tc := range []struct {
+		name, password, want string
+		wrong                bool
+	}{
+		{"wrong", loginWrong, "senha atual incorreta", true},
+		{"empty", "", domain.MsgRequired, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newTestStore(t)
+			actor := insertActiveUser(t, s, "ana@example.com", profileHashed)
+			insertActiveUser(t, s, "bia@example.com", profileHashed)
+			// A free and an occupied address are refused alike, and nothing is queued.
+			for _, to := range []string{profileNewEmail, "bia@example.com", "ana@example.com"} {
+				err := RequestEmailChange(t.Context(), s, signupOrigin, actor, to, tc.password, testNow)
+				fe := profileFieldErrors(t, err)
+				if len(fe) != 1 || fe["current_password"] != tc.want {
+					t.Errorf("%s: field errors = %v, want only current_password %q", to, fe, tc.want)
+				}
+				if got := errors.Is(err, ErrWrongCurrentPassword); got != tc.wrong {
+					t.Errorf("%s: errors.Is(ErrWrongCurrentPassword) = %v, want %v", to, got, tc.wrong)
+				}
+			}
+			profileTokensGone(t, s)
+			if msgs := profileOutbox(t, s, testNow); len(msgs) != 0 {
+				t.Errorf("outbox holds %d messages after a refused request, want none", len(msgs))
+			}
+		})
+	}
+}
+
 func TestRequestEmailChangeOccupiedAddressNotifiesOnlyItsOwner(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
-	actor := insertActiveUser(t, s, "ana@example.com")
+	actor := insertActiveUser(t, s, "ana@example.com", profileHashed)
 	owner := insertActiveUser(t, s, "bia@example.com", func(u *domain.User) { u.Name = "Bia Dona" })
 
 	// The requester sees success, whether or not the address is taken.
-	if err := RequestEmailChange(ctx, s, signupOrigin, actor, " BIA@Example.com ", testNow); err != nil {
+	if err := RequestEmailChange(ctx, s, signupOrigin, actor, " BIA@Example.com ", loginPassword, testNow); err != nil {
 		t.Fatalf("RequestEmailChange: %v", err)
 	}
 	msgs := profileOutbox(t, s, testNow)
@@ -272,7 +307,7 @@ func TestRequestEmailChangeMailsBothAddressesAndCreatesToken(t *testing.T) {
 	ctx := t.Context()
 	actor := insertLoginUser(t, s)
 
-	if err := RequestEmailChange(ctx, s, signupOrigin, actor, "  NOVA@Example.com ", testNow); err != nil {
+	if err := RequestEmailChange(ctx, s, signupOrigin, actor, "  NOVA@Example.com ", loginPassword, testNow); err != nil {
 		t.Fatalf("RequestEmailChange: %v", err)
 	}
 	msgs := profileOutbox(t, s, testNow)
@@ -333,13 +368,13 @@ func TestRequestEmailChangeMailsBothAddressesAndCreatesToken(t *testing.T) {
 func TestRequestEmailChangeRetiresTheOlderToken(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
-	actor := insertActiveUser(t, s, "ana@example.com")
+	actor := insertActiveUser(t, s, "ana@example.com", profileHashed)
 	later := testNow.Add(time.Hour)
 
-	if err := RequestEmailChange(ctx, s, signupOrigin, actor, profileNewEmail, testNow); err != nil {
+	if err := RequestEmailChange(ctx, s, signupOrigin, actor, profileNewEmail, loginPassword, testNow); err != nil {
 		t.Fatalf("first RequestEmailChange: %v", err)
 	}
-	if err := RequestEmailChange(ctx, s, signupOrigin, actor, profileNewEmail, later); err != nil {
+	if err := RequestEmailChange(ctx, s, signupOrigin, actor, profileNewEmail, loginPassword, later); err != nil {
 		t.Fatalf("second RequestEmailChange: %v", err)
 	}
 	var first, second string

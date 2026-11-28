@@ -148,7 +148,7 @@ func (a *App) profileEmailSubmit(c *gin.Context) {
 		a.page(c, http.StatusTooManyRequests, "app/perfil", data)
 		return
 	}
-	err = accounts.RequestEmailChange(c.Request.Context(), a.Store, a.Cfg.Origin, u, form.Get("email"), now)
+	err = accounts.RequestEmailChange(c.Request.Context(), a.Store, a.Cfg.Origin, u, form.Get("email"), form.Get("current_password"), now)
 	var fieldErrs domain.FieldErrors
 	switch {
 	case err == nil:

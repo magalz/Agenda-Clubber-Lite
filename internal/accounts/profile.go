@@ -60,7 +60,8 @@ func UpdateProfile(ctx context.Context, store domain.Store, actor domain.User, n
 // existing-account email, and this call still returns nil: the answer cannot
 // tell the person whether the address was free. Any other error is a server
 // error. origin is the site address (APP_ORIGIN) the link starts with.
-func RequestEmailChange(ctx context.Context, store domain.Store, origin string, actor domain.User, newEmail string, now time.Time) error {
+func RequestEmailChange(ctx context.Context, store domain.Store, origin string, actor domain.User, newEmail, currentPassword string, now time.Time) error {
+	_ = currentPassword // RED stub: not checked yet
 	email, err := domain.NormalizeEmail(newEmail)
 	if err != nil {
 		return err
