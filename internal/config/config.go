@@ -175,8 +175,10 @@ func Load(getenv func(string) string) (Config, error) {
 		if err != nil {
 			return Config{}, fmt.Errorf("TRUSTED_PROXY_CIDRS: invalid CIDR (an address alone is written with /32 or /128)")
 		}
-		// A /0 would trust the client IP header from anyone.
-		if prefix.Bits() == 0 {
+		// A /0 would trust the client IP header from anyone. So would an
+		// IPv4-mapped prefix of 96 bits or fewer (::ffff:0.0.0.0/96), which the
+		// trusted-proxy match reads as every IPv4 address.
+		if prefix.Bits() == 0 || (prefix.Addr().Is4In6() && prefix.Bits() <= 96) {
 			return Config{}, fmt.Errorf("TRUSTED_PROXY_CIDRS: a /0 prefix is refused (it would trust every client)")
 		}
 		cfg.TrustedProxyCIDRs = append(cfg.TrustedProxyCIDRs, entry)
