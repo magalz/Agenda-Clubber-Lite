@@ -14,6 +14,7 @@ import (
 const (
 	okOrigin = "https://agenda.example"
 	okMongo  = "mongodb://localhost:27017/?directConnection=true"
+	okCIDR   = "10.0.0.0/8"
 
 	// secretMongo is a valid URI that carries credentials: no output may show it.
 	secretMongo = "mongodb://dbuser:mongo-secret@db.example:27017/?directConnection=true"
@@ -29,9 +30,10 @@ func getenvOf(kv ...string) func(string) string {
 }
 
 // withOrigin returns kv preceded by a valid APP_ORIGIN and the SMTP host and
-// username that production requires (see TestLoadProductionSMTP).
+// username and the trusted proxy that production requires (see
+// TestLoadProductionSMTP and TestLoadTrustedProxyCIDRs).
 func withOrigin(kv ...string) []string {
-	return append([]string{"APP_ORIGIN", okOrigin, "SMTP_HOST", "smtp.example", "SMTP_USERNAME", "smtp-user"}, kv...)
+	return append([]string{"APP_ORIGIN", okOrigin, "SMTP_HOST", "smtp.example", "SMTP_USERNAME", "smtp-user", "TRUSTED_PROXY_CIDRS", okCIDR}, kv...)
 }
 
 // withMongo returns kv preceded by the two required variables, a valid
@@ -63,8 +65,8 @@ func TestLoadDefaults(t *testing.T) {
 	if want := (MongoConfig{URI: okMongo, DB: "agenda"}); cfg.Mongo != want {
 		t.Errorf("Mongo = %#v, want %#v", cfg.Mongo, want)
 	}
-	if len(cfg.TrustedProxyCIDRs) != 0 {
-		t.Errorf("TrustedProxyCIDRs = %v, want empty", cfg.TrustedProxyCIDRs)
+	if !reflect.DeepEqual(cfg.TrustedProxyCIDRs, []string{okCIDR}) {
+		t.Errorf("TrustedProxyCIDRs = %v, want [%s]", cfg.TrustedProxyCIDRs, okCIDR)
 	}
 	want := SMTPConfig{Host: "smtp.example", Port: 587, Username: "smtp-user", From: "IgnisDev <ignisdev@magalz.space>"}
 	if cfg.SMTP != want {
@@ -168,7 +170,7 @@ func TestLoadMailDropDirRefusedInProdDoesNotEchoThePath(t *testing.T) {
 // sending in clear text, or not at all. Development keeps its freedom (Mailpit
 // takes no login, and without a host a drop folder or no mail at all does).
 func TestLoadProductionSMTP(t *testing.T) {
-	base := []string{"APP_ORIGIN", okOrigin, "MONGO_URI", okMongo}
+	base := []string{"APP_ORIGIN", okOrigin, "MONGO_URI", okMongo, "TRUSTED_PROXY_CIDRS", okCIDR}
 	with := func(kv ...string) []string { return append(slices.Clone(base), kv...) }
 	tests := []struct {
 		name string
@@ -208,7 +210,7 @@ func TestLoadProductionSMTPErrorsDoNotLeakSecrets(t *testing.T) {
 		"no username": {"SMTP_HOST", "smtp.private-relay.example", "SMTP_PASSWORD", "smtp-secret"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := Load(getenvOf(append([]string{"APP_ORIGIN", okOrigin, "MONGO_URI", secretMongo}, kv...)...))
+			_, err := Load(getenvOf(append([]string{"APP_ORIGIN", okOrigin, "MONGO_URI", secretMongo, "TRUSTED_PROXY_CIDRS", okCIDR}, kv...)...))
 			if err == nil {
 				t.Fatal("Load returned no error")
 			}
@@ -237,7 +239,7 @@ func TestLoadOriginNormalization(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
-			cfg, err := Load(getenvOf("APP_ORIGIN", tt.in, "MONGO_URI", okMongo, "SMTP_HOST", "smtp.example", "SMTP_USERNAME", "smtp-user"))
+			cfg, err := Load(getenvOf("APP_ORIGIN", tt.in, "MONGO_URI", okMongo, "SMTP_HOST", "smtp.example", "SMTP_USERNAME", "smtp-user", "TRUSTED_PROXY_CIDRS", okCIDR))
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
@@ -274,7 +276,8 @@ func TestLoadCIDRParsing(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg, err := Load(getenvOf(withMongo("TRUSTED_PROXY_CIDRS", tt.in)...))
+			// Dev, where an empty list is allowed, so every case reaches the parser.
+			cfg, err := Load(getenvOf(withMongo("APP_ENV", "dev", "TRUSTED_PROXY_CIDRS", tt.in)...))
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
@@ -282,6 +285,63 @@ func TestLoadCIDRParsing(t *testing.T) {
 				t.Errorf("TrustedProxyCIDRs = %q, want %q", cfg.TrustedProxyCIDRs, tt.want)
 			}
 		})
+	}
+}
+
+// Behind the Cloudflare Tunnel every request comes from cloudflared, so without
+// a trusted proxy every per-IP limit becomes one bucket for the whole site.
+// Production therefore refuses an empty list, and a /0 prefix (which would
+// trust the client IP header from anyone) is refused everywhere.
+func TestLoadTrustedProxyCIDRs(t *testing.T) {
+	tests := []struct {
+		name string
+		kv   []string
+		want string // variable that the error must name; empty when Load must succeed
+	}{
+		{"prod empty", withMongo("TRUSTED_PROXY_CIDRS", ""), "TRUSTED_PROXY_CIDRS"},
+		{"prod only separators", withMongo("TRUSTED_PROXY_CIDRS", " , ,, "), "TRUSTED_PROXY_CIDRS"},
+		{"explicit prod empty", withMongo("APP_ENV", "prod", "TRUSTED_PROXY_CIDRS", ""), "TRUSTED_PROXY_CIDRS"},
+		{"prod valid", withMongo("TRUSTED_PROXY_CIDRS", "172.16.0.0/12"), ""},
+		{"prod single address with /32", withMongo("TRUSTED_PROXY_CIDRS", "192.0.2.7/32"), ""},
+		{"dev empty", withMongo("APP_ENV", "dev", "TRUSTED_PROXY_CIDRS", ""), ""},
+		{"prod IPv4 /0", withMongo("TRUSTED_PROXY_CIDRS", "0.0.0.0/0"), "TRUSTED_PROXY_CIDRS"},
+		{"prod IPv6 /0", withMongo("TRUSTED_PROXY_CIDRS", "::/0"), "TRUSTED_PROXY_CIDRS"},
+		{"dev IPv4 /0", withMongo("APP_ENV", "dev", "TRUSTED_PROXY_CIDRS", "0.0.0.0/0"), "TRUSTED_PROXY_CIDRS"},
+		{"dev IPv6 /0", withMongo("APP_ENV", "dev", "TRUSTED_PROXY_CIDRS", "::/0"), "TRUSTED_PROXY_CIDRS"},
+		{"/0 among valid entries", withMongo("TRUSTED_PROXY_CIDRS", "10.0.0.0/8, 0.0.0.0/0"), "TRUSTED_PROXY_CIDRS"},
+		{"/0 of a non-zero address", withMongo("TRUSTED_PROXY_CIDRS", "10.0.0.0/0"), "TRUSTED_PROXY_CIDRS"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Load(getenvOf(tt.kv...))
+			switch {
+			case tt.want == "" && err != nil:
+				t.Errorf("Load: %v, want no error", err)
+			case tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want+":")):
+				t.Errorf("Load error = %v, want one naming %s", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestLoadProductionEmptyTrustedProxyErrorSaysRequired(t *testing.T) {
+	_, err := Load(getenvOf(withMongo("TRUSTED_PROXY_CIDRS", "")...))
+	if err == nil || !strings.Contains(err.Error(), "required") || !strings.Contains(err.Error(), "APP_ENV=prod") {
+		t.Errorf("Load error = %v, want one saying the variable is required with APP_ENV=prod", err)
+	}
+}
+
+func TestLoadInvalidCIDRErrorDoesNotEchoTheValue(t *testing.T) {
+	for _, in := range []string{"private-notacidr", "10.99.88.77", "10.99.88.0/33", "0.0.0.0/0", "::/0"} {
+		_, err := Load(getenvOf(withMongo("TRUSTED_PROXY_CIDRS", in)...))
+		if err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXY_CIDRS:") {
+			t.Fatalf("TRUSTED_PROXY_CIDRS=%q: error %v, want one naming the variable", in, err)
+		}
+		for _, leak := range []string{in, "private", "10.99"} {
+			if strings.Contains(err.Error(), leak) {
+				t.Errorf("TRUSTED_PROXY_CIDRS=%q: error %q echoes %q", in, err, leak)
+			}
+		}
 	}
 }
 
