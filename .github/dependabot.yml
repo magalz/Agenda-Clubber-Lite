@@ -21,3 +21,28 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore(ci)"
+
+  # Base images of deploy/Containerfile (golang, distroless), pinned by digest.
+  - package-ecosystem: "docker"
+    directory: "/deploy"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/Fortaleza"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+
+  # Images of deploy/compose.dev.yml (mongo, mailpit). The MongoDB digest is also
+  # pinned in .github/workflows/ci.yml and must stay equal; update both together.
+  - package-ecosystem: "docker-compose"
+    directory: "/deploy"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/Fortaleza"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"

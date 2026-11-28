@@ -2,6 +2,8 @@ module github.com/magalz/agenda-clubber-lite
 
 go 1.27
 
+toolchain go1.27.4
+
 require (
 	github.com/chromedp/cdproto v0.160.1
 	github.com/chromedp/chromedp v0.24.0
