@@ -27,7 +27,7 @@ const (
 
 	passwordMsgDone         = "senha alterada. as outras sessões foram encerradas."
 	passwordMsgExpired      = "sua senha venceu: ela vale por 90 dias. crie uma nova para continuar."
-	passwordMsgLocked       = "muitas tentativas de senha incorreta. a conta está bloqueada por 15 minutos."
+	passwordMsgLocked       = "muitas tentativas de senha incorreta desta conexão. espere 15 minutos."
 	passwordMsgWrongCurrent = "senha atual incorreta"
 	passwordMsgRequired     = "campo obrigatório"
 	passwordMsgPolicy       = "requisitos da senha:"
@@ -510,11 +510,27 @@ func TestPasswordVerifyLooksNowhereForInputThatCannotBeChecked(t *testing.T) {
 	}
 }
 
-func TestPasswordChangeLocksAfterFiveWrongCurrentPasswords(t *testing.T) {
+// passwordAccountUntouched fails if a wrong password changed the account's
+// failure counters: the block is the client's, never the account's (ACL-146).
+func passwordAccountUntouched(t *testing.T, e passwordEnv) {
+	t.Helper()
+	u, err := e.store.Repos().Users.ByID(context.Background(), e.user.ID)
+	if err != nil {
+		t.Fatalf("ByID: %v", err)
+	}
+	if u.FailedLogins != 0 || u.LockedUntil != nil {
+		t.Errorf("FailedLogins = %d, LockedUntil = %v; want 0, nil", u.FailedLogins, u.LockedUntil)
+	}
+}
+
+// Five wrong current passwords from one client block it: the sixth post, even
+// with the right password, is refused before any work, and the account is never
+// written.
+func TestPasswordChangeBlocksTheClientAfterFiveWrongCurrentPasswords(t *testing.T) {
 	e := newPasswordEnv(t)
 	e.app.Limits.PasswordCheck = auth.NewLimiter(20, time.Minute)
 
-	for i := 1; i < 5; i++ {
+	for i := 1; i <= 5; i++ {
 		rec := e.change(passwordWrong, signupPassword, signupPassword)
 		confirmAssertPage(t, rec, http.StatusUnprocessableEntity, "Trocar senha", passwordMsgWrongCurrent)
 	}
@@ -523,69 +539,46 @@ func TestPasswordChangeLocksAfterFiveWrongCurrentPasswords(t *testing.T) {
 	body := confirmAssertPage(t, rec, http.StatusTooManyRequests, "Trocar senha", passwordMsgLocked, `role="alert"`)
 	passwordFormChecks(t, body)
 
-	u, err := e.store.Repos().Users.ByID(context.Background(), e.user.ID)
-	if err != nil {
-		t.Fatalf("ByID: %v", err)
-	}
-	wantLock := webTestNow.Add(15 * time.Minute).Truncate(time.Millisecond)
-	if u.LockedUntil == nil || !u.LockedUntil.Equal(wantLock) {
-		t.Fatalf("LockedUntil = %v, want %v", u.LockedUntil, wantLock)
-	}
-
 	rec = e.change(loginTestPassword, signupPassword, signupPassword)
 	confirmAssertPage(t, rec, http.StatusTooManyRequests, "Trocar senha", passwordMsgLocked, `role="alert"`)
-	passwordItemState(t, e.verify(signupPassword), "pending")
 	e.wantUnchanged(t)
+	passwordAccountUntouched(t, e)
 	passwordWantNoSecrets(t, "the log", e.logs.String())
 }
 
-func TestPasswordVerifyLocksAndResetsFailures(t *testing.T) {
-	t.Run("empty current records no failures", func(t *testing.T) {
-		e := newPasswordEnv(t)
-		passwordItemState(t, e.verifyWith("", signupPassword), "pending")
-		u, err := e.store.Repos().Users.ByID(context.Background(), e.user.ID)
-		if err != nil {
-			t.Fatalf("ByID: %v", err)
-		}
-		if u.FailedLogins != 0 || u.LockedUntil != nil {
-			t.Errorf("FailedLogins = %d, LockedUntil = %v; want 0, nil", u.FailedLogins, u.LockedUntil)
-		}
-	})
+// The live check never charges and never blocks: twenty wrong checks leave the
+// client with its five failures, and a right current password still reads "ok".
+// A real submit with a wrong current password counts one.
+func TestPasswordVerifyChargesNothing(t *testing.T) {
+	e := newPasswordEnv(t)
+	e.app.Limits.PasswordCheck = auth.NewLimiter(100, time.Minute)
 
-	t.Run("valid current resets prior failures", func(t *testing.T) {
-		e := newPasswordEnv(t)
-		e.app.Limits.PasswordCheck = auth.NewLimiter(20, time.Minute)
-		for range 2 {
-			passwordItemState(t, e.verifyWith(passwordWrong, signupPassword), "pending")
-		}
-		passwordItemState(t, e.verifyWith(loginTestPassword, signupPassword), "ok")
-		u, err := e.store.Repos().Users.ByID(context.Background(), e.user.ID)
-		if err != nil {
-			t.Fatalf("ByID: %v", err)
-		}
-		if u.FailedLogins != 0 {
-			t.Errorf("FailedLogins = %d, want 0", u.FailedLogins)
-		}
-	})
+	for range 20 {
+		passwordItemState(t, e.verifyWith(passwordWrong, signupPassword), "pending")
+	}
+	passwordItemState(t, e.verifyWith(loginTestPassword, signupPassword), "ok")
+	passwordAccountUntouched(t, e)
 
-	t.Run("five wrong current passwords lock the account", func(t *testing.T) {
-		e := newPasswordEnv(t)
-		e.app.Limits.PasswordCheck = auth.NewLimiter(20, time.Minute)
-		for range 5 {
-			passwordItemState(t, e.verifyWith(passwordWrong, signupPassword), "pending")
-		}
-		u, err := e.store.Repos().Users.ByID(context.Background(), e.user.ID)
-		if err != nil {
-			t.Fatalf("ByID: %v", err)
-		}
-		wantLock := webTestNow.Add(15 * time.Minute).Truncate(time.Millisecond)
-		if u.LockedUntil == nil || !u.LockedUntil.Equal(wantLock) {
-			t.Fatalf("LockedUntil = %v, want %v", u.LockedUntil, wantLock)
-		}
-		passwordItemState(t, e.verifyWith(loginTestPassword, signupPassword), "pending")
-		confirmAssertPage(t, e.change(loginTestPassword, signupPassword, signupPassword), http.StatusTooManyRequests, "Trocar senha", passwordMsgLocked, `role="alert"`)
-		passwordWantNoSecrets(t, "the log", e.logs.String())
-	})
+	// Five wrong submits are five failures, not twenty-five: the fifth still gets
+	// the form error, the sixth is the block.
+	for i := 1; i <= 5; i++ {
+		confirmAssertPage(t, e.change(passwordWrong, signupPassword, signupPassword), http.StatusUnprocessableEntity, "Trocar senha", passwordMsgWrongCurrent)
+	}
+	confirmAssertPage(t, e.change(passwordWrong, signupPassword, signupPassword), http.StatusTooManyRequests, "Trocar senha", passwordMsgLocked)
+}
+
+// A blocked client gets "pending" from the live check without Argon2: even the
+// right current password does not read "ok".
+func TestPasswordVerifyWhileBlockedAnswersPending(t *testing.T) {
+	e := newPasswordEnv(t)
+	e.app.Limits.PasswordCheck = auth.NewLimiter(100, time.Minute)
+	for range 5 {
+		e.change(passwordWrong, signupPassword, signupPassword)
+	}
+
+	passwordItemState(t, e.verifyWith(loginTestPassword, signupPassword), "pending")
+	passwordAccountUntouched(t, e)
+	passwordWantNoSecrets(t, "the log", e.logs.String())
 }
 
 func TestPasswordVerifyUnreadableHistoryIsAServerError(t *testing.T) {

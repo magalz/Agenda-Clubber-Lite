@@ -95,15 +95,6 @@ func TestChangePasswordSetsThePasswordAndEndsTheOtherSessions(t *testing.T) {
 	theirs := passwordStart(t, s, other.ID)
 	calls := passwordCountHashes(t)
 
-	for range LoginMaxFailures + 1 {
-		if _, err := s.Repos().Users.RecordLoginFailure(ctx, u.ID, testNow, LoginMaxFailures, LoginLockFor); err != nil {
-			t.Fatalf("RecordLoginFailure: %v", err)
-		}
-	}
-	if before := loginReload(t, s, u.ID); before.FailedLogins != 1 || before.LockedUntil == nil {
-		t.Fatalf("seed: FailedLogins %d, LockedUntil %v, want 1 and a lock", before.FailedLogins, before.LockedUntil)
-	}
-
 	if err := ChangePassword(ctx, s, u.ID, keep, loginPassword, resetNewPassword, resetNewPassword, passwordAt); err != nil {
 		t.Fatalf("ChangePassword: %v", err)
 	}
@@ -114,9 +105,6 @@ func TestChangePasswordSetsThePasswordAndEndsTheOtherSessions(t *testing.T) {
 	got := loginReload(t, s, u.ID)
 	if ok, err := auth.VerifyPassword(got.PasswordHash, resetNewPassword); err != nil || !ok {
 		t.Errorf("the stored hash does not verify the new password: ok %v, err %v", ok, err)
-	}
-	if got.FailedLogins != 0 || got.LockedUntil != nil {
-		t.Errorf("FailedLogins %d, LockedUntil %v after the change, want 0 and no lock", got.FailedLogins, got.LockedUntil)
 	}
 	if !got.PasswordChangedAt.Equal(passwordAt.Truncate(time.Millisecond)) {
 		t.Errorf("PasswordChangedAt = %v, want %v", got.PasswordChangedAt, passwordAt)
@@ -336,79 +324,63 @@ func TestChangePasswordStoreFailureIsAServerError(t *testing.T) {
 	passwordAssertUntouched(t, s, u.ID)
 }
 
-func TestChangePasswordLocksAfterRepeatedWrongCurrentPasswords(t *testing.T) {
+// A wrong current password is a field error the web layer can charge to the
+// client (ErrWrongCurrentPassword); the account is never locked (ACL-146).
+func TestChangePasswordWrongCurrentNeverLocksTheAccount(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
 	u := resetUser(t, s)
 	session := passwordStart(t, s, u.ID)
-	calls := passwordCountHashes(t)
 
-	for i := 1; i < LoginMaxFailures; i++ {
+	for i := 1; i <= 8; i++ {
 		err := ChangePassword(ctx, s, u.ID, session, loginWrong, resetNewPassword, resetNewPassword, passwordAt)
+		if !errors.Is(err, ErrWrongCurrentPassword) {
+			t.Fatalf("attempt %d: err = %v, want ErrWrongCurrentPassword", i, err)
+		}
 		fe := signupFieldErrors(t, err)
 		signupAssertKeys(t, fe, "current_password")
 		if fe["current_password"] != passwordMsgWrongCurrent {
 			t.Fatalf("attempt %d: current_password = %q, want %q", i, fe["current_password"], passwordMsgWrongCurrent)
 		}
-		got := loginReload(t, s, u.ID)
-		if got.FailedLogins != i || got.LockedUntil != nil {
-			t.Fatalf("attempt %d: FailedLogins = %d, LockedUntil = %v; want %d, nil", i, got.FailedLogins, got.LockedUntil, i)
-		}
 	}
-
-	err := ChangePassword(ctx, s, u.ID, session, loginWrong, resetNewPassword, resetNewPassword, passwordAt)
-	loginIs(t, "5th wrong current password", err, ErrLoginLocked)
-
-	wantLock := passwordAt.Add(LoginLockFor).Truncate(time.Millisecond)
-	locked := loginReload(t, s, u.ID)
-	if locked.LockedUntil == nil || !locked.LockedUntil.Equal(wantLock) {
-		t.Fatalf("LockedUntil = %v, want %v", locked.LockedUntil, wantLock)
+	if got := loginReload(t, s, u.ID); got.FailedLogins != 0 || got.LockedUntil != nil {
+		t.Errorf("FailedLogins = %d, LockedUntil = %v; want 0, nil", got.FailedLogins, got.LockedUntil)
 	}
-
-	err = ChangePassword(ctx, s, u.ID, session, loginPassword, resetNewPassword, resetNewPassword, passwordAt.Add(time.Minute))
-	loginIs(t, "valid password while locked", err, ErrLoginLocked)
-	if *calls != 0 {
-		t.Errorf("new password was hashed %d times while locked, want 0", *calls)
-	}
-	passwordAssertUntouched(t, s, u.ID, session)
-
-	afterLock := passwordAt.Add(LoginLockFor)
-	if err := ChangePassword(ctx, s, u.ID, session, loginPassword, resetNewPassword, resetNewPassword, afterLock); err != nil {
-		t.Fatalf("ChangePassword after lock expired: %v", err)
-	}
-	got := loginReload(t, s, u.ID)
-	if got.FailedLogins != 0 || got.LockedUntil != nil {
-		t.Errorf("after unlock: FailedLogins = %d, LockedUntil = %v; want 0, nil", got.FailedLogins, got.LockedUntil)
+	if err := ChangePassword(ctx, s, u.ID, session, loginPassword, resetNewPassword, resetNewPassword, passwordAt); err != nil {
+		t.Fatalf("ChangePassword with the right password after the failures: %v", err)
 	}
 }
 
-func TestChangePasswordLockedSkipsArgon2(t *testing.T) {
+// A lock stored before ACL-146 is ignored: the right current password changes it.
+func TestChangePasswordIgnoresAStoredLock(t *testing.T) {
 	s := newTestStore(t)
-	ctx := t.Context()
-	lockUntil := passwordAt.Add(LoginLockFor)
-	u := insertActiveUser(t, s, resetEmail, func(u *domain.User) {
-		u.LockedUntil = &lockUntil
-	})
-
-	err := ChangePassword(ctx, s, u.ID, "", loginPassword, resetNewPassword, resetNewPassword, passwordAt)
-	loginIs(t, "locked user with unreadable hash", err, ErrLoginLocked)
-}
-
-func TestChangePasswordValidCurrentResetsFailedLoginsEvenOnHistoryRefusal(t *testing.T) {
-	s := newTestStore(t)
-	ctx := t.Context()
+	until := passwordAt.Add(time.Hour)
 	u := resetUser(t, s)
-	for range 2 {
-		if _, err := s.Repos().Users.RecordLoginFailure(ctx, u.ID, passwordAt, LoginMaxFailures, LoginLockFor); err != nil {
-			t.Fatalf("RecordLoginFailure: %v", err)
-		}
+	if err := s.WithTx(t.Context(), func(ctx context.Context, r domain.Repos) error {
+		_, err := r.Users.RecordLoginFailure(ctx, u.ID, passwordAt, 1, time.Hour)
+		return err
+	}); err != nil {
+		t.Fatalf("seed the lock: %v", err)
+	}
+	if got := loginReload(t, s, u.ID); got.LockedUntil == nil || !got.LockedUntil.After(passwordAt) {
+		t.Fatalf("seed: LockedUntil = %v, want a lock until %v", got.LockedUntil, until)
 	}
 
-	err := ChangePassword(ctx, s, u.ID, "", loginPassword, loginPassword, loginPassword, passwordAt)
-	fe := signupFieldErrors(t, err)
-	signupAssertKeys(t, fe, "password")
-	if got := loginReload(t, s, u.ID); got.FailedLogins != 0 {
-		t.Errorf("FailedLogins = %d after valid current password, want 0", got.FailedLogins)
+	if err := ChangePassword(t.Context(), s, u.ID, "", loginPassword, resetNewPassword, resetNewPassword, passwordAt); err != nil {
+		t.Fatalf("ChangePassword while a stored lock is set: %v", err)
+	}
+}
+
+// The valid current password is not a wrong one: a refusal of the new password
+// carries no ErrWrongCurrentPassword, so nothing is charged to the client.
+func TestChangePasswordHistoryRefusalIsNotAWrongCurrentPassword(t *testing.T) {
+	s := newTestStore(t)
+	u := resetUser(t, s)
+
+	err := ChangePassword(t.Context(), s, u.ID, "", loginPassword, loginPassword, loginPassword, passwordAt)
+	signupAssertKeys(t, signupFieldErrors(t, err), "password")
+	if errors.Is(err, ErrWrongCurrentPassword) {
+		t.Errorf("err = %v, must not match ErrWrongCurrentPassword", err)
 	}
 }
 
@@ -419,6 +391,9 @@ func TestChangePasswordFieldErrorsRecordNoFailures(t *testing.T) {
 
 	err := ChangePassword(ctx, s, u.ID, "", "", resetNewPassword, resetNewPassword, passwordAt)
 	signupAssertKeys(t, signupFieldErrors(t, err), "current_password")
+	if errors.Is(err, ErrWrongCurrentPassword) {
+		t.Errorf("an empty current password matches ErrWrongCurrentPassword: %v", err)
+	}
 	err = ChangePassword(ctx, s, u.ID, "", loginWrong, "abc", "abc", passwordAt)
 	signupAssertKeys(t, signupFieldErrors(t, err), "password")
 
@@ -475,60 +450,25 @@ func TestCheckPasswordHistorySkipsStoreAndArgon2OnEmptyOrOverlong(t *testing.T) 
 	}
 }
 
-func TestCheckPasswordHistoryLocksAndSkipsArgon2WhenLocked(t *testing.T) {
+// A wrong current password is only "not met": the account is never touched and
+// the right one still answers (ACL-146).
+func TestCheckPasswordHistoryNeverTouchesTheAccount(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
 	u := resetUser(t, s)
 
-	for i := 1; i <= LoginMaxFailures; i++ {
+	for i := 1; i <= 8; i++ {
 		ok, err := CheckPasswordHistory(ctx, s, u.ID, loginWrong, resetNewPassword, passwordAt)
 		if err != nil || ok {
 			t.Fatalf("attempt %d: CheckPasswordHistory = %v, %v; want false, nil", i, ok, err)
 		}
 	}
-
-	wantLock := passwordAt.Add(LoginLockFor).Truncate(time.Millisecond)
-	locked := loginReload(t, s, u.ID)
-	if locked.LockedUntil == nil || !locked.LockedUntil.Equal(wantLock) {
-		t.Fatalf("LockedUntil = %v, want %v", locked.LockedUntil, wantLock)
+	if got := loginReload(t, s, u.ID); got.FailedLogins != 0 || got.LockedUntil != nil {
+		t.Errorf("FailedLogins = %d, LockedUntil = %v; want 0, nil", got.FailedLogins, got.LockedUntil)
 	}
-
-	ok, err := CheckPasswordHistory(ctx, s, u.ID, loginPassword, resetNewPassword, passwordAt.Add(time.Minute))
-	if err != nil || ok {
-		t.Errorf("while locked: CheckPasswordHistory = %v, %v; want false, nil", ok, err)
-	}
-
-	lockUntil := passwordAt.Add(LoginLockFor)
-	broken := insertActiveUser(t, s, "broken-locked@agenda.test", func(u *domain.User) {
-		u.LockedUntil = &lockUntil
-	})
-	ok, err = CheckPasswordHistory(ctx, s, broken.ID, loginPassword, resetNewPassword, passwordAt)
-	if err != nil || ok {
-		t.Errorf("locked with unreadable hash: CheckPasswordHistory = %v, %v; want false, nil", ok, err)
-	}
-}
-
-func TestCheckPasswordHistoryValidCurrentResetsFailedLogins(t *testing.T) {
-	s := newTestStore(t)
-	ctx := t.Context()
-	u := resetUser(t, s)
-
-	for range 3 {
-		ok, err := CheckPasswordHistory(ctx, s, u.ID, loginWrong, resetNewPassword, passwordAt)
-		if err != nil || ok {
-			t.Fatalf("wrong current: CheckPasswordHistory = %v, %v; want false, nil", ok, err)
-		}
-	}
-	if got := loginReload(t, s, u.ID); got.FailedLogins != 3 {
-		t.Fatalf("FailedLogins = %d, want 3", got.FailedLogins)
-	}
-
 	ok, err := CheckPasswordHistory(ctx, s, u.ID, loginPassword, resetNewPassword, passwordAt)
 	if err != nil || !ok {
-		t.Fatalf("valid current: CheckPasswordHistory = %v, %v; want true, nil", ok, err)
-	}
-	if got := loginReload(t, s, u.ID); got.FailedLogins != 0 {
-		t.Errorf("FailedLogins = %d after valid current, want 0", got.FailedLogins)
+		t.Errorf("valid current: CheckPasswordHistory = %v, %v; want true, nil", ok, err)
 	}
 }
 

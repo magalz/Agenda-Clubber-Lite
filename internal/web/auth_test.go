@@ -1149,6 +1149,7 @@ func TestNewAppLimits(t *testing.T) {
 		{"profile email email", app.Limits.ProfileEmailEmail, 5, time.Hour},
 		{"suggestions", app.Limits.Suggestions, 60, time.Minute},
 		{"password check", app.Limits.PasswordCheck, 30, time.Minute},
+		{"password failures", app.Limits.PasswordFailures, 5, 15 * time.Minute},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -15,6 +16,10 @@ import (
 // changeMsgWrongCurrent is the pt-BR message for a current password that does
 // not match.
 const changeMsgWrongCurrent = "senha atual incorreta"
+
+// ErrWrongCurrentPassword is joined to the field error ChangePassword returns for
+// a current password that does not match, so the web layer can charge the client.
+var ErrWrongCurrentPassword = errors.New("accounts: wrong current password")
 
 // passwordHashPassword hashes the new password; a variable so a test can count
 // the calls.
