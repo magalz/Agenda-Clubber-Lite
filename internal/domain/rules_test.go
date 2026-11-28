@@ -120,14 +120,11 @@ func TestUserValidate(t *testing.T) {
 		c("email not lowercase", func(u *User) { u.Email = "Bia@Example.COM" }, "email"),
 		c("email with surrounding spaces", func(u *User) { u.Email = " bia@example.com " }, "email"),
 
-		c("negative failed_logins", func(u *User) { u.FailedLogins = -1 }, "failed_logins"),
-		c("failed_logins 0", func(u *User) { u.FailedLogins = 0 }),
-		c("failed_logins 5", func(u *User) { u.FailedLogins = 5 }),
 		c("missing password hash", func(u *User) { u.PasswordHash = "" }, "password_hash"),
 
 		c("every failing field is reported", func(u *User) {
-			u.Name, u.Email, u.Phone, u.Status, u.FailedLogins = "", "x", "1", "?", -2
-		}, "name", "email", "phone", "status", "failed_logins"),
+			u.Name, u.Email, u.Phone, u.Status, u.PasswordHash = "", "x", "1", "?", ""
+		}, "name", "email", "phone", "status", "password_hash"),
 	})
 }
 

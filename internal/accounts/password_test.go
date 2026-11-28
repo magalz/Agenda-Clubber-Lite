@@ -125,7 +125,7 @@ func TestChangePasswordSetsThePasswordAndEndsTheOtherSessions(t *testing.T) {
 	if _, err := Login(ctx, s, resetEmail, resetNewPassword); err != nil {
 		t.Errorf("login with the new password: %v", err)
 	}
-		_, err := Login(ctx, s, resetEmail, loginPassword)
+	_, err := Login(ctx, s, resetEmail, loginPassword)
 	loginIs(t, "login with the old password", err, ErrLoginFailed)
 }
 

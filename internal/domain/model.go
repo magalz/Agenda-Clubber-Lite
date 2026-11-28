@@ -256,8 +256,6 @@ type User struct {
 	PasswordRemindedAt *time.Time
 	Status             UserStatus
 	IsAdmin            bool
-	FailedLogins       int
-	LockedUntil        *time.Time
 	EmailVerifiedAt    *time.Time
 	ApprovedAt         *time.Time
 	ApprovedBy         string

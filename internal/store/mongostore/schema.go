@@ -81,7 +81,7 @@ func specs() []collectionSpec {
 			name: colUsers,
 			validator: validator(tObjectID,
 				[]string{"name", "email", "phone", "phone_is_whatsapp", "password_hash", "password_changed_at",
-					"status", "is_admin", "failed_logins", "created_at", "updated_at"},
+					"status", "is_admin", "created_at", "updated_at"},
 				bson.M{
 					"name":                 tString,
 					"email":                tString,
@@ -94,8 +94,6 @@ func specs() []collectionSpec {
 					"status": tEnum(domain.UserStatusPendingEmail, domain.UserStatusPendingApproval,
 						domain.UserStatusActive, domain.UserStatusDisabled),
 					"is_admin":          tBool,
-					"failed_logins":     tInt,
-					"locked_until":      tDate,
 					"email_verified_at": tDate,
 					"approved_at":       tDate,
 					"approved_by":       tObjectID,

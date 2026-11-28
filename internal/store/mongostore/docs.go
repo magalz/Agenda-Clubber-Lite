@@ -75,8 +75,6 @@ type userDoc struct {
 	PasswordRemindedAt *time.Time     `bson:"password_reminded_at,omitempty"`
 	Status             string         `bson:"status"`
 	IsAdmin            bool           `bson:"is_admin"`
-	FailedLogins       int            `bson:"failed_logins"`
-	LockedUntil        *time.Time     `bson:"locked_until,omitempty"`
 	EmailVerifiedAt    *time.Time     `bson:"email_verified_at,omitempty"`
 	ApprovedAt         *time.Time     `bson:"approved_at,omitempty"`
 	ApprovedBy         *bson.ObjectID `bson:"approved_by,omitempty"`
@@ -98,8 +96,6 @@ func userToDoc(u domain.User, oid bson.ObjectID, approvedBy *bson.ObjectID) user
 		PasswordRemindedAt: u.PasswordRemindedAt,
 		Status:             string(u.Status),
 		IsAdmin:            u.IsAdmin,
-		FailedLogins:       u.FailedLogins,
-		LockedUntil:        u.LockedUntil,
 		EmailVerifiedAt:    u.EmailVerifiedAt,
 		ApprovedAt:         u.ApprovedAt,
 		ApprovedBy:         approvedBy,
@@ -120,8 +116,6 @@ func (d userDoc) user() domain.User {
 		PasswordRemindedAt: d.PasswordRemindedAt,
 		Status:             domain.UserStatus(d.Status),
 		IsAdmin:            d.IsAdmin,
-		FailedLogins:       d.FailedLogins,
-		LockedUntil:        d.LockedUntil,
 		EmailVerifiedAt:    d.EmailVerifiedAt,
 		ApprovedAt:         d.ApprovedAt,
 		ApprovedBy:         hexOrEmpty(d.ApprovedBy),
