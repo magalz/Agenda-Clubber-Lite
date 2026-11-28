@@ -276,7 +276,7 @@ func TestConfirmPostIsRefusedBeforeTheStoreIsAsked(t *testing.T) {
 		t.Fatalf("NewToken: %v", err)
 	}
 	for i := 0; i < 10; i++ {
-		app.Limits.Login.Allow("confirm:198.51.100.92", webTestNow)
+		app.Limits.Confirm.Allow("confirm:198.51.100.92", webTestNow)
 	}
 	rec := confirmPost(app.Router(), "/confirmar", url.Values{"token": {raw}}, "198.51.100.92")
 	confirmAssertPage(t, rec, http.StatusTooManyRequests, "Confirmar e-mail", msgTooMany, `role="alert"`, `name="token" value="`+raw+`"`)
@@ -284,8 +284,8 @@ func TestConfirmPostIsRefusedBeforeTheStoreIsAsked(t *testing.T) {
 		t.Errorf("the token reached the log: %s", logs)
 	}
 
-	// It shares the login limiter but not its budget: a spent login key does
-	// not refuse the confirmation.
+	// It has a limiter of its own: a spent login key does not refuse the
+	// confirmation.
 	for i := 0; i < 10; i++ {
 		app.Limits.Login.Allow("login:198.51.100.93", webTestNow)
 	}
@@ -381,7 +381,7 @@ func TestConfirmResendRateLimitPerEmail(t *testing.T) {
 func TestConfirmResendEmailKeyIsPrefixAndHash(t *testing.T) {
 	app := signupApp(t, stubStore{})
 	for i := 0; i < 5; i++ {
-		app.Limits.EmailActionEmail.Allow("resend-email:"+formsHash("ana@example.com"), webTestNow)
+		app.Limits.ResendEmail.Allow("resend-email:"+formsHash("ana@example.com"), webTestNow)
 	}
 	rec := confirmResend(app.Router(), " Ana@Example.com ", "198.51.100.95")
 	if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), msgTooMany) {

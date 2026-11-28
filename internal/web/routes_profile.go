@@ -133,7 +133,7 @@ func (a *App) profileEmailSubmit(c *gin.Context) {
 		return
 	}
 	now := a.Now()
-	form, allowed, err := a.emailForm(c, a.Limits.EmailAction, a.Limits.EmailActionEmail, "perfil-email", now)
+	form, allowed, err := a.emailForm(c, a.Limits.ProfileEmail, a.Limits.ProfileEmailEmail, "perfil-email", now)
 	if err != nil {
 		c.String(http.StatusBadRequest, "requisição inválida")
 		return
@@ -186,7 +186,7 @@ func (a *App) confirmEmailRender(c *gin.Context, status int, token, message stri
 // reaches the logs. Guessing a token costs the store a lookup, so the form is
 // limited per client address, like login, before any store work.
 func (a *App) confirmEmailSubmit(c *gin.Context) {
-	allowed := a.Limits.Login.Allow("confirm:"+c.ClientIP(), a.Now())
+	allowed := a.Limits.Confirm.Allow("confirm:"+clientKey(c), a.Now())
 	form, err := a.parseForm(c)
 	if err != nil {
 		c.String(http.StatusBadRequest, "requisição inválida")

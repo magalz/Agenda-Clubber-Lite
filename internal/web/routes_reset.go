@@ -85,7 +85,7 @@ func (a *App) resetForgotShow(c *gin.Context) {
 // find out which addresses are registered.
 func (a *App) resetForgotSubmit(c *gin.Context) {
 	now := a.Now()
-	form, allowed, err := a.emailForm(c, a.Limits.EmailAction, a.Limits.EmailActionEmail, "forgot", now)
+	form, allowed, err := a.emailForm(c, a.Limits.Forgot, a.Limits.ForgotEmail, "forgot", now)
 	if err != nil {
 		c.String(http.StatusBadRequest, "requisição inválida")
 		return
@@ -123,7 +123,7 @@ func (a *App) resetShow(c *gin.Context) {
 // with a refused password costs argon2 work (the history check) and stays
 // usable, so the form is limited per client address, like login.
 func (a *App) resetSubmit(c *gin.Context) {
-	allowed := a.Limits.Login.Allow("reset:"+c.ClientIP(), a.Now())
+	allowed := a.Limits.Reset.Allow("reset:"+clientKey(c), a.Now())
 	form, err := a.parseForm(c)
 	if err != nil {
 		c.String(http.StatusBadRequest, "requisição inválida")

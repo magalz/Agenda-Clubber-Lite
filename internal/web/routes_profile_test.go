@@ -318,7 +318,7 @@ func TestProfileEmailChangeEnqueuesAndRedirects(t *testing.T) {
 
 func TestProfileEmailChangeLimitsTheForm(t *testing.T) {
 	e := newProfileEnv(t)
-	e.app.Limits.EmailAction = auth.NewLimiter(1, time.Hour)
+	e.app.Limits.ProfileEmail = auth.NewLimiter(1, time.Hour)
 
 	profileWantRedirect(t, e.askEmail(profileNewEmail), profilePath+"?msg="+msgEmailPending)
 	body := confirmAssertPage(t, e.askEmail("outra@example.com"), http.StatusTooManyRequests, "Editar Perfil",
@@ -333,7 +333,7 @@ func TestProfileEmailChangeLimitsTheForm(t *testing.T) {
 
 func TestProfileEmailChangeLimitsPerEmail(t *testing.T) {
 	e := newProfileEnv(t)
-	e.app.Limits.EmailActionEmail = auth.NewLimiter(1, time.Hour)
+	e.app.Limits.ProfileEmailEmail = auth.NewLimiter(1, time.Hour)
 
 	profileWantRedirect(t, e.askEmail(profileNewEmail, header("CF-Connecting-IP", "198.51.100.1")), profilePath+"?msg="+msgEmailPending)
 	confirmAssertPage(t, e.askEmail(profileNewEmail, header("CF-Connecting-IP", "198.51.100.2")), http.StatusTooManyRequests, "Editar Perfil",
@@ -466,7 +466,7 @@ func TestProfileConfirmPostRateLimitPerIP(t *testing.T) {
 		t.Errorf("another client address: status = %d, want 303", rec.Code)
 	}
 
-	// Same limiter and key as /confirmar, but not a login's budget.
+	// Same limiter and key as /confirmar, but not the login limiter.
 	spentLogin := signupApp(t, stubStore{})
 	for i := 0; i < 10; i++ {
 		spentLogin.Limits.Login.Allow("login:198.51.100.96", webTestNow)
@@ -476,7 +476,7 @@ func TestProfileConfirmPostRateLimitPerIP(t *testing.T) {
 	}
 	spentConfirm := signupApp(t, stubStore{})
 	for i := 0; i < 10; i++ {
-		spentConfirm.Limits.Login.Allow("confirm:198.51.100.97", webTestNow)
+		spentConfirm.Limits.Confirm.Allow("confirm:198.51.100.97", webTestNow)
 	}
 	confirmAssertPage(t, confirmPost(spentConfirm.Router(), profileConfirmURL, url.Values{"token": {"x"}}, "198.51.100.97"),
 		http.StatusTooManyRequests, "Confirmar novo e-mail", msgTooMany, `role="alert"`, `name="token" value="x"`)
