@@ -1,7 +1,7 @@
 {{/* Reset password. Data is a resetView, State is one of three. "form": the e-mailed link was opened (or the new
      password was refused), and the page offers the form whose POST spends the token (a GET never does, since mail
      scanners open links); Token is the link's token, put in the form's hidden field, and Checklist the password
-     rules; Message, when set (rate limit), is an alert above the form. "done": the password was changed. "invalid": the link does not work; Message is the alert, and the page
+     rules the page can tick (not the e-mail and history rules: a hint under the list says the server checks them); Message, when set (rate limit), is an alert above the form. "done": the password was changed. "invalid": the link does not work; Message is the alert, and the page
      offers no password form. */}}
 {{define "content"}}<div class="stack">
   {{if eq .Data.State "done"}}<p class="status status--ok" role="status">{{.Data.Message}}</p>
@@ -13,6 +13,7 @@
   <form method="post" action="/senha/redefinir" class="stack">
     <input type="hidden" name="token" value="{{.Data.Token}}">
     {{template "password-fields" (dict "Errors" .Errors "Checklist" .Data.Checklist "Autocomplete" "new-password")}}
+    <p id="password-server-rules">a senha também precisa ser diferente do seu e-mail e das 2 últimas senhas; isso é conferido quando você envia o formulário.</p>
     <button class="btn btn--solid" type="submit">[→] SALVAR NOVA SENHA</button>
   </form>
   {{end}}

@@ -171,6 +171,50 @@ func TestBrowserCalendarAndShell(t *testing.T) {
 	}
 }
 
+// TestBrowserResetChecklistLeavesNoUnmetItem types a valid password on the reset
+// page (a GET never reads the token) and checks that every live item is ticked.
+func TestBrowserResetChecklistLeavesNoUnmetItem(t *testing.T) {
+	store := mongotest.New(t)
+	loc, err := time.LoadLocation(config.DefaultTZ)
+	if err != nil {
+		t.Fatalf("load tz: %v", err)
+	}
+	app := web.NewApp(config.Config{Env: "dev", Addr: ":0", Location: loc}, slog.New(slog.NewTextHandler(io.Discard, nil)), store)
+	srv := httptest.NewServer(nil)
+	app.Cfg.Origin = srv.URL
+	srv.Config.Handler = app.Router()
+	t.Cleanup(srv.Close)
+
+	allocOpts := append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.Flag("headless", true),
+		chromedp.Flag("no-sandbox", true),
+		chromedp.Flag("disable-gpu", true),
+		chromedp.Flag("disable-dev-shm-usage", true),
+	)
+	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), allocOpts...)
+	t.Cleanup(allocCancel)
+	browserCtx, browserCancel := chromedp.NewContext(allocCtx)
+	t.Cleanup(browserCancel)
+	ctx, timeoutCancel := context.WithTimeout(browserCtx, 60*time.Second)
+	t.Cleanup(timeoutCancel)
+
+	const pw = "UatResetSenha!2026#88"
+	if err := chromedp.Do(ctx,
+		chromedp.Navigate(srv.URL+"/senha/redefinir?token=x"),
+		chromedp.WaitVisible(`#password`),
+		chromedp.SendKeys(`#password`, pw),
+		chromedp.SendKeys(`#password_confirm`, pw),
+	); err != nil {
+		t.Fatalf("fill the reset form: %v", err)
+	}
+	ok, err := chromedp.Run(ctx, chromedp.Poll[bool](
+		`(() => { const li = document.querySelectorAll('#password-checklist li[data-rule]'); return li.length > 0 && [...li].every(i => i.classList.contains('is-ok')); })()`,
+		chromedp.WithPollingInterval(50*time.Millisecond)))
+	if err != nil || !ok {
+		t.Errorf("expected every live item ticked: ok=%v err=%v", ok, err)
+	}
+}
+
 func seedFixture(t *testing.T, store domain.Store, now time.Time, loc *time.Location, eventName string) {
 	t.Helper()
 	ctx := context.Background()

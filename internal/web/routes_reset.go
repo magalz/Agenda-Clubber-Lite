@@ -56,7 +56,7 @@ func (a *App) resetForgotRender(c *gin.Context, status int, form url.Values, v r
 // message (empty for none) is an alert above the form, and no password is
 // ever written back.
 func resetFormData(token, message string) PageData {
-	return PageData{Title: "Nova senha", Data: resetView{State: resetStateForm, Token: token, Message: message, Checklist: passwordChecklist(true)}}
+	return PageData{Title: "Nova senha", Data: resetView{State: resetStateForm, Token: token, Message: message, Checklist: resetChecklist()}}
 }
 
 // resetFormRender shows the reset form with a 200, or with a 422 and the
