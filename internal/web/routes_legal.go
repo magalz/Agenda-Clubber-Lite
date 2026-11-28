@@ -12,8 +12,13 @@ import (
 // the same text.
 func (a *App) legalRoutes(public, authed *gin.RouterGroup) {
 	public.GET("/privacidade", a.privacyPage)
+	public.GET("/termos", a.termsPage)
 }
 
 func (a *App) privacyPage(c *gin.Context) {
 	a.page(c, http.StatusOK, "auth/privacidade", PageData{Title: "Aviso de Privacidade"})
+}
+
+func (a *App) termsPage(c *gin.Context) {
+	a.page(c, http.StatusOK, "auth/termos", PageData{Title: "Termos de Uso"})
 }
