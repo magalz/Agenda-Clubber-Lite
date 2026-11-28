@@ -37,6 +37,7 @@ type SignupInput struct {
 	CollectiveID    string                // an approved collective picked from the suggestions; empty when a name was typed
 	CollectiveName  string                // the typed name, used when CollectiveID is empty
 	Role            domain.Role
+	AcceptTerms     bool // the box for the Termos de Uso and the Aviso de Privacidade
 }
 
 // signupFields holds the form values Signup uses once they passed validation.
