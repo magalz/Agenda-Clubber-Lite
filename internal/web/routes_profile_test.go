@@ -161,7 +161,7 @@ func TestProfilePageShowsTheSignedInPerson(t *testing.T) {
 	body := confirmAssertPage(t, e.show(), http.StatusOK, "Editar Perfil",
 		`<form method="post" action="/perfil"`,
 		`name="name" value="`+profileName+`"`,
-		`name="phone" value="`+profileDigits+`"`,
+		`name="phone" value="`+profilePhone+`"`,
 		`name="phone_is_whatsapp" value="1" checked`,
 		`id="email-atual" value="`+profileEmail+`" readonly`,
 		`<form method="post" action="/perfil/email"`,
@@ -170,6 +170,27 @@ func TestProfilePageShowsTheSignedInPerson(t *testing.T) {
 		`~/ `, `$ `)
 	if !strings.Contains(body, `href="/perfil"`) || !strings.Contains(body, `aria-current="page"`) {
 		t.Error("the profile page does not mark Editar Perfil as the current nav item")
+	}
+}
+
+func TestProfilePageFormatsTheStoredPhone(t *testing.T) {
+	for _, tc := range []struct{ name, stored, want string }{
+		{"11 digits", "85999990105", "(85) 99999-0105"},
+		{"10 digits", "8533330105", "(85) 3333-0105"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newProfileEnv(t)
+			if err := e.store.Repos().Users.UpdateProfile(context.Background(), e.user.ID, profileName, tc.stored, true, webTestNow); err != nil {
+				t.Fatalf("UpdateProfile: %v", err)
+			}
+			confirmAssertPage(t, e.show(), http.StatusOK, "Editar Perfil", `name="phone" value="`+tc.want+`"`)
+
+			// Posting the formatted value back keeps the same digits.
+			profileWantRedirect(t, e.save(saveForm(profileName, tc.want, true)), profilePath+"?msg="+msgPerfilSaved)
+			if got := e.storedUser(t).Phone; got != tc.stored {
+				t.Errorf("stored phone = %q, want %q", got, tc.stored)
+			}
+		})
 	}
 }
 

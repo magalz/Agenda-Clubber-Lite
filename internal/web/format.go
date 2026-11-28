@@ -105,3 +105,9 @@ func fmtEventStyle(style, substyle, other string) string {
 	}
 	return style
 }
+
+// fmtPhone is a stored phone (10 or 11 digits, DDD included) as the phone mask
+// shows it: "(85) 99999-0105" or "(85) 9999-0105". Anything else comes back unchanged.
+func fmtPhone(s string) string {
+	return s
+}

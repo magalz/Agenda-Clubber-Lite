@@ -241,3 +241,19 @@ func TestFormatFuncsAreRegistered(t *testing.T) {
 		}
 	}
 }
+
+func TestFmtPhone(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"85999990105", "(85) 99999-0105"},
+		{"8533330105", "(85) 3333-0105"},
+		{"", ""},
+		{"859999", "859999"},
+		{"859999901050", "859999901050"},
+		{"(85) 99999-0105", "(85) 99999-0105"},
+		{"abcdefghij", "abcdefghij"},
+	} {
+		if got := fmtPhone(tc.in); got != tc.want {
+			t.Errorf("fmtPhone(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
