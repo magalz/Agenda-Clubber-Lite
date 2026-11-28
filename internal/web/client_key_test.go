@@ -156,7 +156,7 @@ func TestLimitsHaveOneTablePerAction(t *testing.T) {
 		"Resend": l.Resend, "ResendEmail": l.ResendEmail,
 		"Forgot": l.Forgot, "ForgotEmail": l.ForgotEmail,
 		"ProfileEmail": l.ProfileEmail, "ProfileEmailEmail": l.ProfileEmailEmail,
-		"Suggestions": l.Suggestions, "PasswordCheck": l.PasswordCheck, "Requests": l.Requests,
+		"Suggestions": l.Suggestions, "PasswordCheck": l.PasswordCheck, "PasswordFailures": l.PasswordFailures, "Requests": l.Requests,
 	} {
 		if lim == nil {
 			t.Errorf("%s is nil", name)

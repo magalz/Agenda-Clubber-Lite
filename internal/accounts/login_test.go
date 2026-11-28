@@ -29,7 +29,7 @@ var loginHash = sync.OnceValue(func() string {
 })
 
 // loginSentinels are every outcome of Login the person sees.
-var loginSentinels = []error{ErrLoginFailed, ErrLoginLocked, ErrLoginPendingEmail, ErrLoginPendingApproval, ErrLoginDisabled}
+var loginSentinels = []error{ErrLoginFailed, ErrLoginPendingEmail, ErrLoginPendingApproval, ErrLoginDisabled}
 
 // insertLoginUser stores a user whose password is loginPassword.
 func insertLoginUser(t *testing.T, s domain.Store, mutate ...func(*domain.User)) domain.User {
@@ -63,17 +63,14 @@ func loginIs(t *testing.T, what string, err, want error) {
 
 func TestLoginActiveUser(t *testing.T) {
 	s := newTestStore(t)
-	u := insertLoginUser(t, s, func(u *domain.User) { u.FailedLogins = 3 })
+	u := insertLoginUser(t, s)
 
-	got, err := Login(context.Background(), s, loginEmail, loginPassword, testNow)
+	got, err := Login(context.Background(), s, loginEmail, loginPassword)
 	if err != nil {
 		t.Fatalf("Login: %v", err)
 	}
 	if got.ID != u.ID || got.Status != domain.UserStatusActive {
 		t.Errorf("user = %+v, want the active user %s", got, u.ID)
-	}
-	if n := loginReload(t, s, u.ID).FailedLogins; n != 0 {
-		t.Errorf("FailedLogins after a login = %d, want 0", n)
 	}
 }
 
@@ -81,7 +78,7 @@ func TestLoginNormalizesTheEmail(t *testing.T) {
 	s := newTestStore(t)
 	u := insertLoginUser(t, s)
 
-	got, err := Login(context.Background(), s, "  ANA@Agenda.Test ", loginPassword, testNow)
+	got, err := Login(context.Background(), s, "  ANA@Agenda.Test ", loginPassword)
 	if err != nil || got.ID != u.ID {
 		t.Fatalf("Login = %+v, %v; want the user", got, err)
 	}
@@ -92,7 +89,7 @@ func TestLoginUnknownOrMalformedEmail(t *testing.T) {
 	insertLoginUser(t, s)
 
 	for _, email := range []string{"nobody@agenda.test", "not-an-email", "", "  ", "ana@agenda.test, x@y.zz"} {
-		got, err := Login(context.Background(), s, email, loginPassword, testNow)
+		got, err := Login(context.Background(), s, email, loginPassword)
 		loginIs(t, "email "+email, err, ErrLoginFailed)
 		if got.ID != "" {
 			t.Errorf("email %q: returned a user %+v", email, got)
@@ -100,42 +97,39 @@ func TestLoginUnknownOrMalformedEmail(t *testing.T) {
 	}
 }
 
-func TestLoginLocksAfterFiveWrongPasswords(t *testing.T) {
+// A wrong password never touches the account: the block by source is the web
+// layer's (ACL-146), so any number of failures leaves the right password working
+// and the stored counters as they were.
+func TestLoginNeverLocksTheAccount(t *testing.T) {
 	s := newTestStore(t)
 	ctx := context.Background()
 	u := insertLoginUser(t, s)
 
-	for i := 1; i < LoginMaxFailures; i++ {
-		_, err := Login(ctx, s, loginEmail, loginWrong, testNow)
+	for i := 1; i <= 8; i++ {
+		_, err := Login(ctx, s, loginEmail, loginWrong)
 		loginIs(t, "wrong password", err, ErrLoginFailed)
-		if n := loginReload(t, s, u.ID).FailedLogins; n != i {
-			t.Fatalf("FailedLogins after %d wrong passwords = %d", i, n)
-		}
 	}
-	_, err := Login(ctx, s, loginEmail, loginWrong, testNow)
-	loginIs(t, "the fifth wrong password", err, ErrLoginLocked)
-
-	locked := loginReload(t, s, u.ID)
-	until := testNow.Add(LoginLockFor)
-	if locked.LockedUntil == nil || !locked.LockedUntil.Equal(until) {
-		t.Fatalf("LockedUntil = %v, want %v", locked.LockedUntil, until)
+	if got := loginReload(t, s, u.ID); got.FailedLogins != 0 || got.LockedUntil != nil {
+		t.Errorf("FailedLogins %d, LockedUntil %v after 8 wrong passwords, want 0 and none", got.FailedLogins, got.LockedUntil)
 	}
-
-	// The right password does not get through a lock, and a wrong one does not
-	// extend it.
-	_, err = Login(ctx, s, loginEmail, loginPassword, testNow)
-	loginIs(t, "right password while locked", err, ErrLoginLocked)
-	_, err = Login(ctx, s, loginEmail, loginWrong, testNow.Add(time.Minute))
-	loginIs(t, "wrong password while locked", err, ErrLoginLocked)
-	if after := loginReload(t, s, u.ID); after.FailedLogins != 0 || !after.LockedUntil.Equal(until) {
-		t.Errorf("a refused attempt changed the lock: FailedLogins %d, LockedUntil %v", after.FailedLogins, after.LockedUntil)
-	}
-
-	_, err = Login(ctx, s, loginEmail, loginPassword, until.Add(-time.Millisecond))
-	loginIs(t, "right password 1ms before the lock ends", err, ErrLoginLocked)
-	got, err := Login(ctx, s, loginEmail, loginPassword, until)
+	got, err := Login(ctx, s, loginEmail, loginPassword)
 	if err != nil || got.ID != u.ID {
-		t.Errorf("right password when the lock ends: %+v, %v; want the user", got, err)
+		t.Errorf("right password after the failures: %+v, %v; want the user", got, err)
+	}
+}
+
+// A stored lock from before ACL-146 is ignored: the right password gets in.
+func TestLoginIgnoresAStoredLock(t *testing.T) {
+	s := newTestStore(t)
+	until := testNow.Add(time.Hour)
+	u := insertLoginUser(t, s, func(u *domain.User) { u.FailedLogins = 3; u.LockedUntil = &until })
+
+	got, err := Login(context.Background(), s, loginEmail, loginPassword)
+	if err != nil || got.ID != u.ID {
+		t.Fatalf("Login = %+v, %v; want the user", got, err)
+	}
+	if after := loginReload(t, s, u.ID); after.FailedLogins != 3 || after.LockedUntil == nil {
+		t.Errorf("the login changed the stored counters: FailedLogins %d, LockedUntil %v", after.FailedLogins, after.LockedUntil)
 	}
 }
 
@@ -150,16 +144,13 @@ func TestLoginRevealsStatusOnlyWithTheRightPassword(t *testing.T) {
 	} {
 		t.Run(string(tc.status), func(t *testing.T) {
 			s := newTestStore(t)
-			u := insertLoginUser(t, s, func(u *domain.User) { u.Status = tc.status })
+			insertLoginUser(t, s, func(u *domain.User) { u.Status = tc.status })
 
-			_, err := Login(context.Background(), s, loginEmail, loginPassword, testNow)
+			_, err := Login(context.Background(), s, loginEmail, loginPassword)
 			loginIs(t, "right password", err, tc.want)
 
-			_, err = Login(context.Background(), s, loginEmail, loginWrong, testNow)
+			_, err = Login(context.Background(), s, loginEmail, loginWrong)
 			loginIs(t, "wrong password", err, ErrLoginFailed)
-			if n := loginReload(t, s, u.ID).FailedLogins; n != 1 {
-				t.Errorf("the wrong password counted %d failures, want 1", n)
-			}
 		})
 	}
 }
@@ -168,7 +159,7 @@ func TestLoginMalformedStoredHashIsAServerError(t *testing.T) {
 	s := newTestStore(t)
 	u := insertActiveUser(t, s, loginEmail) // "placeholder-hash" is not a PHC string
 
-	_, err := Login(context.Background(), s, loginEmail, loginPassword, testNow)
+	_, err := Login(context.Background(), s, loginEmail, loginPassword)
 	if !errors.Is(err, auth.ErrInvalidHash) {
 		t.Fatalf("err = %v, want it to wrap auth.ErrInvalidHash", err)
 	}
@@ -206,7 +197,7 @@ func TestLoginStoreFailureIsAServerError(t *testing.T) {
 	boom := errors.New("connection reset")
 	s := loginStoreFailing{users: loginUsersFailing{err: boom}}
 
-	_, err := Login(context.Background(), s, loginEmail, loginPassword, testNow)
+	_, err := Login(context.Background(), s, loginEmail, loginPassword)
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want it to wrap the store error", err)
 	}

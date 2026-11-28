@@ -46,6 +46,7 @@ type Limits struct {
 	ProfileEmailEmail *auth.Limiter // 5 per hour per email hash: profile email change
 	Suggestions       *auth.Limiter // 60 per minute per client
 	PasswordCheck     *auth.Limiter // 30 per minute per user
+	PasswordFailures  *auth.Limiter // 5 wrong passwords per 15 minutes per client: the login block
 	Requests          *auth.Limiter // 10 per hour per user: join requests, new collectives and renames
 }
 
@@ -99,6 +100,7 @@ func NewApp(cfg config.Config, log *slog.Logger, store domain.Store) *App {
 			ProfileEmailEmail: auth.NewLimiter(5, time.Hour),
 			Suggestions:       auth.NewLimiter(60, time.Minute),
 			PasswordCheck:     auth.NewLimiter(30, time.Minute),
+			PasswordFailures:  auth.NewLimiter(5, 15*time.Minute),
 			Requests:          auth.NewLimiter(10, time.Hour),
 		},
 	}

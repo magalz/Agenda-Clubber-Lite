@@ -246,3 +246,30 @@ func TestLimiterFailsClosedForNewKeysAtTheCap(t *testing.T) {
 		t.Error("a new key was denied after the old windows ended")
 	}
 }
+
+func TestLimiterBlockedAsksWithoutCharging(t *testing.T) {
+	l := NewLimiter(2, time.Minute)
+	if l.Blocked("k", limiterStart) {
+		t.Fatal("an unknown key is blocked")
+	}
+	for range 10 { // asking never charges
+		l.Blocked("k", limiterStart)
+	}
+	l.Allow("k", limiterStart)
+	if l.Blocked("k", limiterStart) {
+		t.Error("blocked after 1 of 2 hits")
+	}
+	l.Allow("k", limiterStart)
+	if !l.Blocked("k", limiterStart.Add(time.Minute-time.Second)) {
+		t.Error("not blocked after 2 of 2 hits, inside the window")
+	}
+	if l.Blocked("other", limiterStart) {
+		t.Error("one key's hits block another")
+	}
+	if l.Blocked("k", limiterStart.Add(time.Minute)) {
+		t.Error("still blocked when the window ended")
+	}
+	if !l.Allow("k", limiterStart.Add(time.Minute)) {
+		t.Error("a hit after the window was refused")
+	}
+}

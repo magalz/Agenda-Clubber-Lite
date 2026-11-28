@@ -139,10 +139,10 @@ func TestRequestPasswordResetMailsALinkThatResetsThePassword(t *testing.T) {
 	if err := ResetPassword(ctx, s, raw, resetNewPassword, resetNewPassword, resetAt); err != nil {
 		t.Fatalf("ResetPassword: %v", err)
 	}
-	if _, err := Login(ctx, s, loginEmail, resetNewPassword, resetAt); err != nil {
+	if _, err := Login(ctx, s, loginEmail, resetNewPassword); err != nil {
 		t.Errorf("login with the new password: %v", err)
 	}
-	if _, err := Login(ctx, s, loginEmail, loginPassword, resetAt); !errors.Is(err, ErrLoginFailed) {
+	if _, err := Login(ctx, s, loginEmail, loginPassword); !errors.Is(err, ErrLoginFailed) {
 		t.Errorf("login with the old password: err = %v, want ErrLoginFailed", err)
 	}
 }
@@ -253,7 +253,7 @@ func TestResetPasswordRefusesLinksThatDoNotWork(t *testing.T) {
 	}
 	// Nothing moved: the first use's password still stands and the
 	// confirmation link was not spent.
-	if _, err := Login(ctx, s, loginEmail, resetNewPassword, resetAt); err != nil {
+	if _, err := Login(ctx, s, loginEmail, resetNewPassword); err != nil {
 		t.Errorf("login with the password the first use set: %v", err)
 	}
 	confirmAssertTokenUnspent(t, s, confirmation, resetAt)
@@ -416,7 +416,7 @@ func TestResetPasswordEndsEverySessionAndUnlocksTheAccount(t *testing.T) {
 		t.Errorf("history = %v, want the new hash then the old one", hashes)
 	}
 	// A locked account would be refused here.
-	if _, err := Login(ctx, s, loginEmail, resetNewPassword, resetAt); err != nil {
+	if _, err := Login(ctx, s, loginEmail, resetNewPassword); err != nil {
 		t.Errorf("login with the new password: %v", err)
 	}
 }

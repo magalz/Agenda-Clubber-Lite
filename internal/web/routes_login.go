@@ -26,10 +26,9 @@ type loginView struct {
 	Contact bool   // the message ends with the contact address as a link
 }
 
-// loginMsgRejected is the answer to a wrong password and to a locked account
-// alike. A lock only ever happens to a registered e-mail, so a message of its
-// own would tell which addresses have an account.
-const loginMsgRejected = "e-mail ou senha incorretos. depois de 5 tentativas erradas, a conta fica bloqueada por 15 minutos."
+// loginMsgRejected is the answer to a wrong password and to a blocked client
+// alike, so the block never tells which addresses have an account.
+const loginMsgRejected = "e-mail ou senha incorretos. depois de 5 tentativas erradas, esta conexão espera 15 minutos."
 
 // loginFailure is what the login page says for one outcome of accounts.Login.
 // The messages never say more than the outcome: only the right password gets
@@ -41,9 +40,11 @@ type loginFailure struct {
 	contact bool
 }
 
+// loginFailed is the answer to a wrong password and to a blocked client.
+var loginFailed = loginFailure{err: accounts.ErrLoginFailed, message: loginMsgRejected}
+
 var loginFailures = []loginFailure{
-	{err: accounts.ErrLoginFailed, message: loginMsgRejected},
-	{err: accounts.ErrLoginLocked, message: loginMsgRejected},
+	loginFailed,
 	{err: accounts.ErrLoginPendingEmail, message: "confirme seu e-mail antes de entrar.", resend: true},
 	{err: accounts.ErrLoginPendingApproval, message: "seu cadastro aguarda a aprovação do admin. você recebe um e-mail quando for aprovado."},
 	{err: accounts.ErrLoginDisabled, message: "esta conta está desativada. fale com", contact: true},
@@ -75,7 +76,14 @@ func (a *App) loginSubmit(c *gin.Context) {
 	}
 	next := safeNext(form.Get("next"))
 
-	user, err := accounts.Login(c.Request.Context(), a.Store, form.Get("email"), form.Get("password"), a.Now())
+	// A blocked client gets the failed-login answer without any password check,
+	// so the block says nothing about which e-mails are registered.
+	if a.passwordBlocked(c) {
+		a.loginRejected(c, form.Get("email"), next, loginFailed)
+		return
+	}
+
+	user, err := accounts.Login(c.Request.Context(), a.Store, form.Get("email"), form.Get("password"))
 	if err == nil {
 		if err := a.signIn(c, user.ID); err != nil {
 			a.Log.Error("login: start session", "user", user.ID, "err", err)
@@ -87,18 +95,42 @@ func (a *App) loginSubmit(c *gin.Context) {
 	}
 	for _, f := range loginFailures {
 		if errors.Is(err, f.err) {
-			// Only the e-mail goes back into the form, never the password.
-			a.page(c, http.StatusUnauthorized, "auth/entrar", PageData{
-				Title: "Entrar",
-				Form:  url.Values{"email": {form.Get("email")}},
-				Data:  loginView{Next: next, Message: f.message, Resend: f.resend, Contact: f.contact},
-			})
+			if errors.Is(err, accounts.ErrLoginFailed) {
+				a.chargePasswordFailure(c)
+			}
+			a.loginRejected(c, form.Get("email"), next, f)
 			return
 		}
 	}
 	// accounts.Login keeps the e-mail and the password out of its errors.
 	a.Log.Error("login", "err", err)
 	c.String(http.StatusInternalServerError, "erro interno")
+}
+
+// loginRejected answers 401 with the login form and the status of f. Only the
+// e-mail goes back into the form, never the password.
+func (a *App) loginRejected(c *gin.Context, email, next string, f loginFailure) {
+	a.page(c, http.StatusUnauthorized, "auth/entrar", PageData{
+		Title: "Entrar",
+		Form:  url.Values{"email": {email}},
+		Data:  loginView{Next: next, Message: f.message, Resend: f.resend, Contact: f.contact},
+	})
+}
+
+// passwordFailureKey is the key of the client's wrong passwords in
+// Limits.PasswordFailures, shared by the login and the password change.
+func passwordFailureKey(c *gin.Context) string { return "pwfail:" + clientKey(c) }
+
+// passwordBlocked reports whether the client has given five wrong passwords in
+// the last 15 minutes (counted from the first one), on any account.
+func (a *App) passwordBlocked(c *gin.Context) bool {
+	return a.Limits.PasswordFailures.Blocked(passwordFailureKey(c), a.Now())
+}
+
+// chargePasswordFailure counts one wrong password against the client. A success
+// never clears the count, and nothing is written to the account (ACL-146).
+func (a *App) chargePasswordFailure(c *gin.Context) {
+	a.Limits.PasswordFailures.Allow(passwordFailureKey(c), a.Now())
 }
 
 // logout ends the session and goes back to the login page.
