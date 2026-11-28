@@ -90,7 +90,7 @@ func (a *App) resetForgotSubmit(c *gin.Context) {
 		c.String(http.StatusBadRequest, "requisição inválida")
 		return
 	}
-	if !allowed || !a.chargeAnonymousMail(c, "forgot", now) {
+	if !allowed || !a.chargeAnonymousMail("forgot", now) {
 		a.resetForgotRender(c, http.StatusTooManyRequests, form, resetView{State: resetStateForm, Message: msgTooMany})
 		return
 	}

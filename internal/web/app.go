@@ -72,7 +72,7 @@ const anonymousMailKey = "anonymous-mail"
 // checks, so a request another limiter or the validation refused spends nothing.
 // A refusal is logged as an Error, with the action and nothing about the person,
 // because it means the budget is spent and the operator should look.
-func (a *App) chargeAnonymousMail(c *gin.Context, action string, now time.Time) bool {
+func (a *App) chargeAnonymousMail(action string, now time.Time) bool {
 	if a.Limits.AnonymousMail.Allow(anonymousMailKey, now) {
 		return true
 	}
