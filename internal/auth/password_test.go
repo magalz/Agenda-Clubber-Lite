@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -484,4 +485,76 @@ func phcFor(password string, m, t, p uint32, saltLen, keyLen int) string {
 	}
 	key := argon2.IDKey([]byte(password), salt, t, m, uint8(p), uint32(keyLen))
 	return fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s", m, t, p, b64StdEncode(salt), b64StdEncode(key))
+}
+
+// watchArgon2 replaces argon2Key with a slow stand-in that records how many
+// calls are inside it at once. Tests that use it do not run in parallel.
+func watchArgon2(t *testing.T) (peak *atomic.Int32) {
+	t.Helper()
+	var inside atomic.Int32
+	peak = new(atomic.Int32)
+	orig := argon2Key
+	t.Cleanup(func() { argon2Key = orig })
+	argon2Key = func(password, salt []byte, tm, memory uint32, threads uint8, keyLen uint32) []byte {
+		n := inside.Add(1)
+		defer inside.Add(-1)
+		for {
+			p := peak.Load()
+			if n <= p || peak.CompareAndSwap(p, n) {
+				break
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+		return orig(password, salt, tm, memory, threads, keyLen)
+	}
+	return peak
+}
+
+func TestArgon2ConcurrencyLimited(t *testing.T) {
+	encoded, err := HashPassword(testPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	peak := watchArgon2(t)
+	var wg sync.WaitGroup
+	for i := 0; i < maxConcurrentHashes*6; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if i%2 == 0 {
+				if ok, err := VerifyPassword(encoded, testPassword); err != nil || !ok {
+					t.Errorf("VerifyPassword = %v, %v", ok, err)
+				}
+			} else if _, err := HashPassword(testPassword); err != nil {
+				t.Errorf("HashPassword: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := peak.Load(); got > maxConcurrentHashes || got < 2 {
+		t.Fatalf("peak concurrent Argon2 computations = %d, want 2..%d", got, maxConcurrentHashes)
+	}
+}
+
+func TestArgon2PanicReleasesSlot(t *testing.T) {
+	orig := argon2Key
+	t.Cleanup(func() { argon2Key = orig })
+	argon2Key = func([]byte, []byte, uint32, uint32, uint8, uint32) []byte { panic("boom") }
+	for i := 0; i < maxConcurrentHashes*2; i++ {
+		func() {
+			defer func() { _ = recover() }()
+			_, _ = HashPassword(testPassword)
+		}()
+	}
+	argon2Key = orig
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = HashPassword(testPassword)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("HashPassword blocked after panics: a slot leaked")
+	}
 }
