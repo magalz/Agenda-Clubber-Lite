@@ -671,7 +671,7 @@ func TestEmailFormSpendsTheAddressThenTheEmail(t *testing.T) {
 		if got := form.Get("email"); got != " ANA@example.com " {
 			t.Errorf("form email = %q, want what was posted", got)
 		}
-		if ipLim.Allow("forms:"+c.ClientIP(), webTestNow) {
+		if ipLim.Allow("forms:"+clientKey(c), webTestNow) {
 			t.Error("the client address key was not spent in ipLim")
 		}
 		if !ipLim.Allow(emailKey, webTestNow) {
@@ -680,7 +680,7 @@ func TestEmailFormSpendsTheAddressThenTheEmail(t *testing.T) {
 		if emailLim.Allow(emailKey, webTestNow) {
 			t.Errorf("the e-mail key %q was not spent in emailLim", emailKey)
 		}
-		if !emailLim.Allow("forms:"+c.ClientIP(), webTestNow) {
+		if !emailLim.Allow("forms:"+clientKey(c), webTestNow) {
 			t.Error("client address key was written to emailLim")
 		}
 	})
@@ -709,7 +709,7 @@ func TestEmailFormSpendsTheAddressThenTheEmail(t *testing.T) {
 		ipLim := auth.NewLimiter(1, time.Hour)
 		emailLim := auth.NewLimiter(1, time.Hour)
 		c := formsContext(ana)
-		ipLim.Allow("forms:"+c.ClientIP(), webTestNow)
+		ipLim.Allow("forms:"+clientKey(c), webTestNow)
 		form, allowed, err := app.emailForm(c, ipLim, emailLim, "forms", webTestNow)
 		if err != nil || allowed {
 			t.Fatalf("allowed = %v, err = %v, want a refused post", allowed, err)
@@ -738,7 +738,7 @@ func TestEmailFormSpendsTheAddressThenTheEmail(t *testing.T) {
 		if _, _, err := app.emailForm(c, ipLim, emailLim, "forms", webTestNow); err == nil {
 			t.Fatal("no error for a body that is not UTF-8")
 		}
-		if ipLim.Allow("forms:"+c.ClientIP(), webTestNow) {
+		if ipLim.Allow("forms:"+clientKey(c), webTestNow) {
 			t.Error("the client address key was not spent")
 		}
 	})

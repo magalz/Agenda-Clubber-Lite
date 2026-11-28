@@ -66,7 +66,7 @@ func (a *App) confirmShow(c *gin.Context) {
 // logs never see it. Guessing a token costs the store a lookup, so the form is
 // limited per client address, like login, before any store work.
 func (a *App) confirmSubmit(c *gin.Context) {
-	allowed := a.Limits.Login.Allow("confirm:"+c.ClientIP(), a.Now())
+	allowed := a.Limits.Confirm.Allow("confirm:"+clientKey(c), a.Now())
 	form, err := a.parseForm(c)
 	if err != nil {
 		c.String(http.StatusBadRequest, "requisição inválida")
@@ -93,7 +93,7 @@ func (a *App) confirmSubmit(c *gin.Context) {
 // out which addresses are registered.
 func (a *App) confirmResend(c *gin.Context) {
 	now := a.Now()
-	form, allowed, err := a.emailForm(c, a.Limits.EmailAction, a.Limits.EmailActionEmail, "resend", now)
+	form, allowed, err := a.emailForm(c, a.Limits.Resend, a.Limits.ResendEmail, "resend", now)
 	if err != nil {
 		c.String(http.StatusBadRequest, "requisição inválida")
 		return

@@ -74,7 +74,7 @@ func emailHash(email string) string {
 }
 
 func (a *App) emailForm(c *gin.Context, ipLim, emailLim *auth.Limiter, prefix string, now time.Time) (url.Values, bool, error) {
-	allowed := ipLim.Allow(prefix+":"+c.ClientIP(), now)
+	allowed := ipLim.Allow(prefix+":"+clientKey(c), now)
 	form, err := a.parseForm(c)
 	if err != nil {
 		return nil, false, err
@@ -106,7 +106,7 @@ func (a *App) signupSent(c *gin.Context) {
 
 func (a *App) signupSubmit(c *gin.Context) {
 	now := a.Now()
-	allowed := a.Limits.Signup.Allow("signup:"+c.ClientIP(), now)
+	allowed := a.Limits.Signup.Allow("signup:"+clientKey(c), now)
 	form, err := a.parseForm(c)
 	if err != nil {
 		c.String(http.StatusBadRequest, "requisição inválida")
@@ -159,7 +159,7 @@ func (a *App) signupSubmit(c *gin.Context) {
 // for the signup page's autocomplete. The query is never logged. It answers
 // with the empty partial for a query too short or too long to be a name.
 func (a *App) signupSuggest(c *gin.Context) {
-	if !a.Limits.Suggestions.Allow("suggestions:"+c.ClientIP(), a.Now()) {
+	if !a.Limits.Suggestions.Allow("suggestions:"+clientKey(c), a.Now()) {
 		c.Status(http.StatusTooManyRequests)
 		c.Writer.WriteHeaderNow()
 		return

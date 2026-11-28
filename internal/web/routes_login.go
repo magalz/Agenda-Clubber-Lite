@@ -64,7 +64,7 @@ func (a *App) loginForm(c *gin.Context) {
 // answers with cannot know where the person was going, so it sends them to the
 // calendar.
 func (a *App) loginSubmit(c *gin.Context) {
-	if !a.Limits.Login.Allow("login:"+c.ClientIP(), a.Now()) {
+	if !a.Limits.Login.Allow("login:"+clientKey(c), a.Now()) {
 		a.page(c, http.StatusTooManyRequests, "auth/entrar", PageData{Title: "Entrar", Data: loginView{Next: "/", Message: msgTooMany}})
 		return
 	}
