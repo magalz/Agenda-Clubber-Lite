@@ -40,8 +40,11 @@ type loginFailure struct {
 	contact bool
 }
 
+// loginFailed is the answer to a wrong password and to a blocked client.
+var loginFailed = loginFailure{err: accounts.ErrLoginFailed, message: loginMsgRejected}
+
 var loginFailures = []loginFailure{
-	{err: accounts.ErrLoginFailed, message: loginMsgRejected},
+	loginFailed,
 	{err: accounts.ErrLoginPendingEmail, message: "confirme seu e-mail antes de entrar.", resend: true},
 	{err: accounts.ErrLoginPendingApproval, message: "seu cadastro aguarda a aprovação do admin. você recebe um e-mail quando for aprovado."},
 	{err: accounts.ErrLoginDisabled, message: "esta conta está desativada. fale com", contact: true},
@@ -76,7 +79,7 @@ func (a *App) loginSubmit(c *gin.Context) {
 	// A blocked client gets the failed-login answer without any password check,
 	// so the block says nothing about which e-mails are registered.
 	if a.passwordBlocked(c) {
-		a.loginRejected(c, form.Get("email"), next, loginFailures[0])
+		a.loginRejected(c, form.Get("email"), next, loginFailed)
 		return
 	}
 
