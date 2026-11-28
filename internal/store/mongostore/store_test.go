@@ -465,7 +465,8 @@ func TestOperationTimeoutIsTenSeconds(t *testing.T) {
 // of hanging, in a plain operation and inside a transaction.
 func TestOpenGivesEveryOperationADeadline(t *testing.T) {
 	uri := mongotest.URI(t)
-	const db = "acltest_timeout"
+	// A random name, like mongotest.New: worktrees that share one server must not meet.
+	db := "acltest_" + bson.NewObjectID().Hex()
 	mongotest.DropOnCleanup(t, uri, db)
 
 	s, err := mongostore.OpenWithTimeout(t.Context(), uri, db, 300*time.Millisecond)
