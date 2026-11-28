@@ -1,6 +1,6 @@
 {{/* Editar Perfil (/perfil), for a signed-in person: their own name, phone and WhatsApp flag, their current address (read-only), the form that asks for a new address, and the link to change the password. Data is a profileView: Email (the current address), Notice (a status from the fixed ?msg= table) and Alert (an error: the rate limit or a failed confirmation). .Form holds the typed values: on the first page the account's own, after a 422 what the person posted. Both forms are plain posts and work without JavaScript; the phone field uses the phoneMask component registered in app.js, so the mask is only an aid and the digits the server keeps come from the post.
      POST /perfil               fields name, phone, phone_is_whatsapp. Errors: "name", "phone".
-     POST /perfil/email         field email. Errors: "email".
+     POST /perfil/email         fields email, current_password (asked so a stolen session cannot repoint the account; never written back). Errors: "email", "current_password".
       CSS: section-heading, stack, status, field, label, label--required, hint, input, check, uppercase-label, btn, btn--solid (components.css). */}}
 {{define "content"}}<div class="section-heading">
   <h1 class="section-heading__title text-glow"><span class="section-heading__prompt" aria-hidden="true">~/ </span>editar perfil</h1>
@@ -35,6 +35,11 @@
         <label class="label label--required" for="novo-email">novo e-mail</label>
         <input class="input" type="email" id="novo-email" name="email" value="{{.Form.Get "email"}}" autocomplete="email" autocapitalize="none" spellcheck="false" required{{with index .Errors "email"}} aria-invalid="true" aria-describedby="erro-email"{{end}}>
         {{template "field-error" (dict "Errors" .Errors "Field" "email")}}
+      </div>
+      <div class="field">
+        <label class="label label--required" for="current_password">senha atual</label>
+        <input class="input" type="password" id="current_password" name="current_password" autocomplete="current-password" required{{with index .Errors "current_password"}} aria-invalid="true" aria-describedby="erro-current_password"{{end}}>
+        {{template "field-error" (dict "Errors" .Errors "Field" "current_password")}}
       </div>
       <button class="btn btn--solid" type="submit">[→] TROCAR E-MAIL</button>
     </form>

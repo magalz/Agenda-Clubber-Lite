@@ -122,8 +122,9 @@ func (a *App) profileSubmit(c *gin.Context) {
 	}
 }
 
-// profileEmailSubmit asks for a confirmation link. Like the other forms that
-// mail a link, it counts the post against the client address and the address
+// profileEmailSubmit asks for a confirmation link, after the current password
+// (a stolen session cannot repoint the account's email). Like the other forms
+// that mail a link, it counts the post against the client address and the address
 // named in the form before doing any work. The answer is the same whether or
 // not the new address is free: the service never tells the caller, and neither
 // the address nor the token reaches the page, the URL or the log.
@@ -148,7 +149,18 @@ func (a *App) profileEmailSubmit(c *gin.Context) {
 		a.page(c, http.StatusTooManyRequests, "app/perfil", data)
 		return
 	}
+	// Like /senha/trocar: a client blocked by wrong passwords is refused before
+	// any Argon2 work, and each wrong password charges the client one failure.
+	if a.passwordBlocked(c) {
+		locked := a.profileData(c, u, "", changeMsgLocked)
+		locked.Form.Set("email", form.Get("email"))
+		a.page(c, http.StatusTooManyRequests, "app/perfil", locked)
+		return
+	}
 	err = accounts.RequestEmailChange(c.Request.Context(), a.Store, a.Cfg.Origin, u, form.Get("email"), form.Get("current_password"), now)
+	if errors.Is(err, accounts.ErrWrongCurrentPassword) {
+		a.chargePasswordFailure(c)
+	}
 	var fieldErrs domain.FieldErrors
 	switch {
 	case err == nil:
