@@ -54,13 +54,13 @@ func Open(ctx context.Context, uri, dbName string) (*Store, error) {
 }
 
 func open(ctx context.Context, uri, dbName string, timeout time.Duration) (*Store, error) {
-	_ = timeout
 	if dbName == "" {
 		return nil, errors.New("mongostore: the database name is empty")
 	}
 	client, err := mongo.Connect(options.Client().
 		ApplyURI(uri).
 		SetServerSelectionTimeout(serverSelectionTimeout).
+		SetTimeout(timeout).
 		SetReadConcern(readconcern.Majority()).
 		SetWriteConcern(writeconcern.Majority()))
 	if err != nil {
