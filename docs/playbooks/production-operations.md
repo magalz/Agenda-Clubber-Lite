@@ -182,7 +182,7 @@ rsync -a --delete --delay-updates --exclude='*.novo' -e "ssh -i <chave-privada-d
 0 3 * * 0  rm -f <pasta-da-replica>/secundaria.archive.gz
 ```
 
-Sem isso o `--delete` só tiraria a secundária antiga às 03:30 e depois do dump. Se o dump da VM atrasar (VM desligada, `Persistent=true`), a réplica fica sem a secundária por mais tempo: só perde redundância, nunca estoura o prazo.
+Sem isso o `--delete` só tiraria a secundária antiga às 03:30 e depois do dump. Se o dump da VM atrasar (VM desligada, `Persistent=true`), a réplica fica sem a secundária por mais tempo: só perde redundância e não estoura o prazo, desde que o backup da VM rode (se o timer da VM parar, o caso está em "Falhas", na seção 2.7).
 
 Limites: a réplica espelha também um erro (se a VM ficar com a pasta vazia, a réplica esvazia na próxima rodada, e `gzip -t` do script impede só dumps ruins, não pasta vazia). Disco criptografado e acesso físico ao servidor do dono são decisão dele.
 
@@ -228,7 +228,14 @@ gunzip -c <pasta-de-backup>/primaria.archive.gz | podman compose exec -T mongo m
     --nsInclude='<banco>.*' --nsFrom='<banco>.*' --nsTo='<banco>_drill.*'
 ```
 
-Conferir (abra o `mongosh` interativo como em 6.3, senha pedida): compare contagens com a produção. `não validado: conferir no primeiro deploy`:
+Conferir: compare contagens com a produção. Abra o `mongosh` interativo com o **usuário de restore**, não com o da aplicação: o usuário da aplicação só tem papéis em `<banco>` e receberia `Unauthorized` ao contar ou apagar em `<banco>_drill`. Para o drill, o usuário de restore precisa também de `readWrite` e `dbAdmin` em `<banco>_drill` (`dbAdmin` é o papel que permite o `dropDatabase`); conceda os dois ao criá-lo. A senha é pedida, nunca vai na linha de comando. `não validado: conferir no primeiro deploy`:
+
+```bash
+cd <pasta-do-compose>
+podman compose exec mongo mongosh --host localhost -u <usuario-de-restore> --authenticationDatabase admin -p
+```
+
+Dentro dele:
 
 ```js
 const d = db.getSiblingDB('<banco>_drill');
@@ -324,6 +331,7 @@ const dbx = db.getSiblingDB('<banco>');
 const u = dbx.users.findOne({ email: '<e-mail-cadastrado-em-minusculas>' },
                             { name: 1, status: 1, is_admin: 1 });
 printjson(u);
+if (!u) throw new Error('conta não encontrada: confira o e-mail');
 print('pendentes:');
 dbx.collectives.find({ created_by: u._id, status: 'pending' }, { name: 1 }).forEach(printjson);
 // vínculos dela e, para os de Administrador, quantos outros Administradores aprovados há:
@@ -345,6 +353,8 @@ Espelha `Users.Delete` (`internal/store/mongostore/users.go`): apaga o usuário,
 cd <pasta-do-compose>
 podman compose exec mongo mongosh --host localhost -u <usuario-da-aplicacao> --authenticationDatabase <banco> -p
 ```
+
+Use `--authenticationDatabase admin` se o runbook do primeiro deploy criou o usuário da aplicação no banco `admin` (veja a tabela da seção 9).
 
 Cole o bloco inteiro de uma vez. `não validado: conferir no primeiro deploy` (a sintaxe de `startSession`/`withTransaction` em `mongosh` inclusive):
 
