@@ -208,10 +208,6 @@ input:is([type='date'], [type='datetime-local'], [type='time'], [type='month'], 
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
 }
-/* Side panel (event sheet): slides in from the right edge. */
-@keyframes sheet-in {
-  from { transform: translateX(2rem); opacity: 0; }
-}
 
 /* Stagger: set --i (0, 1, 2, ...) on each element from JS through the CSSOM (no inline style attribute under the CSP). */
 .animate-fade-up {
@@ -232,26 +228,8 @@ input:is([type='date'], [type='datetime-local'], [type='time'], [type='month'], 
   animation: flicker 4s linear 1;
 }
 
-.scanlines {
-  position: relative;
-}
-.scanlines::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent 2px,
-    var(--tint-black-25) 3px
-  );
-  mix-blend-mode: multiply;
-}
-
 /* color-mix stays inline (not the :root tints) so a scoped --accent override is followed. */
-/* .panel (components.css) is neon by default, so it shares this frame instead of repeating it. */
-.neon-border,
+/* .panel (components.css) is neon by default. */
 .panel:not(.panel--plain) {
   border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
   box-shadow:
@@ -283,12 +261,10 @@ input:is([type='date'], [type='datetime-local'], [type='time'], [type='month'], 
     transition-duration: 0.001ms !important;
   }
   .cursor-blink { opacity: 1; }
-  .scanlines::after { display: none; }
 }
 
 /* High-contrast mode drops box-shadow and author colors: give the neon frame a real border. */
 @media (forced-colors: active) {
-  .neon-border,
   .panel:not(.panel--plain) {
     border: 1px solid CanvasText;
   }

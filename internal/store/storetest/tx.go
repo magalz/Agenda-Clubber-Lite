@@ -339,18 +339,15 @@ func (f txFixture) wantMutated(e env) {
 	isErr(e.t, "event of the deleted collective", err, domain.ErrNotFound)
 }
 
-// RunTx runs the contract of Store.WithTx and Store.Ping.
+// RunTx runs the contract of Store.WithTx and Store.Close.
 func RunTx(t *testing.T, newStore NewStore) {
 	t.Helper()
 	runSubtests(t, newStore, []subtest{
-		{"Ping succeeds on a working store", func(t *testing.T, e env) {
-			noErr(t, "Ping", e.s.Ping(e.ctx))
-		}},
 		{"Close can be called twice, and the Store is unusable after it", func(t *testing.T, e env) {
 			noErr(t, "first Close", e.s.Close(e.ctx))
 			noErr(t, "second Close", e.s.Close(e.ctx))
-			if err := e.s.Ping(e.ctx); err == nil {
-				t.Error("Ping after Close succeeded")
+			if _, err := e.s.Repos().Users.ByEmail(e.ctx, "a@example.com"); err == nil || errors.Is(err, domain.ErrNotFound) {
+				t.Errorf("a read after Close = %v, want a driver error", err)
 			}
 		}},
 		{"WithTx commits the writes when fn returns nil, and fn sees its own writes", func(t *testing.T, e env) {

@@ -78,7 +78,6 @@ type userDoc struct {
 	EmailVerifiedAt    *time.Time     `bson:"email_verified_at,omitempty"`
 	ApprovedAt         *time.Time     `bson:"approved_at,omitempty"`
 	ApprovedBy         *bson.ObjectID `bson:"approved_by,omitempty"`
-	Rev                int64          `bson:"rev,omitempty"`
 	CreatedAt          time.Time      `bson:"created_at"`
 	UpdatedAt          time.Time      `bson:"updated_at"`
 }
@@ -201,9 +200,9 @@ func (d sessionDoc) session() domain.Session {
 
 // collectiveDoc leaves a false flag out on Create; Update writes both flags as
 // they are, so a cleared flag is stored as false. Absent and false both read as
-// false: never query these fields with $exists. Rev is never seen by the domain:
-// Update bumps it so that two transactions that both write the collective
-// conflict. Create leaves it out.
+// false: never query these fields with $exists. The documents also carry a rev
+// field, bumped with $inc (Update, mustExist) and never read through this struct;
+// the schema validator lists it.
 type collectiveDoc struct {
 	ID            bson.ObjectID  `bson:"_id"`
 	Name          string         `bson:"name"`
@@ -215,7 +214,6 @@ type collectiveDoc struct {
 	ApprovedAt    *time.Time     `bson:"approved_at,omitempty"`
 	EventsBlocked bool           `bson:"events_blocked,omitempty"`
 	Locked        bool           `bson:"locked,omitempty"`
-	Rev           int64          `bson:"rev,omitempty"`
 	CreatedAt     time.Time      `bson:"created_at"`
 	UpdatedAt     time.Time      `bson:"updated_at"`
 }

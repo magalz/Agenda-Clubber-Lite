@@ -447,9 +447,6 @@ type Store interface {
 	//     that error instead of carrying on.
 	WithTx(ctx context.Context, fn func(ctx context.Context, r Repos) error) error
 
-	// Ping returns nil when the database answers.
-	Ping(ctx context.Context) error
-
 	// Close releases the connections. The Store and its repositories must not
 	// be used after it. Closing a Store that is already closed returns nil.
 	Close(ctx context.Context) error

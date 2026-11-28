@@ -24,9 +24,8 @@ import (
 	"github.com/magalz/agenda-clubber-lite/internal/web"
 )
 
-// Clock is a thread-safe mutable clock for controlling web.App time in tests.
+// Clock is a fixed clock for controlling web.App time in tests.
 type Clock struct {
-	mu  sync.RWMutex
 	now time.Time
 }
 
@@ -37,23 +36,7 @@ func NewClock(start time.Time) *Clock {
 
 // Now returns the current clock time in UTC.
 func (c *Clock) Now() time.Time {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
 	return c.now
-}
-
-// Set updates the clock time to t in UTC.
-func (c *Clock) Set(t time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = t.UTC()
-}
-
-// Advance moves the clock forward by d.
-func (c *Clock) Advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = c.now.Add(d)
 }
 
 // World holds the isolated test database, HTTP server, application, and clock
