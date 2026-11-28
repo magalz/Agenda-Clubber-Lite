@@ -156,6 +156,29 @@ var phcEncoding = base64.RawStdEncoding.Strict()
 // parameters are outside the accepted bounds. Its text never repeats the hash.
 var ErrInvalidHash = errors.New("auth: invalid password hash")
 
+// maxConcurrentHashes bounds the Argon2 computations running at once. Each
+// holds hashMemory KiB (about 19 MiB), so the worst case is this limit times
+// that: about 76 MiB, which a small production VM can carry. Without a limit a
+// burst of logins would allocate gigabytes.
+const maxConcurrentHashes = 4
+
+// argon2Key is argon2.IDKey; a test replaces it to watch the section.
+var argon2Key = argon2.IDKey
+
+// hashSlots is the semaphore behind maxConcurrentHashes: a computation holds
+// one slot while it runs, and a caller with none free blocks until one is.
+var hashSlots = make(chan struct{}, maxConcurrentHashes)
+
+// idKey runs argon2Key inside the semaphore. Every Argon2 computation of the
+// package goes through it. The wait takes no context, which would change every
+// caller: a caller whose client has gone still waits its turn and hashes. What
+// bounds the queue is the rate limiting in front of every caller.
+func idKey(password, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte {
+	hashSlots <- struct{}{}
+	defer func() { <-hashSlots }()
+	return argon2Key(password, salt, time, memory, threads, keyLen)
+}
+
 // HashPassword returns the argon2id hash of password with a fresh random salt,
 // as a PHC string: $argon2id$v=19$m=19456,t=2,p=1$<salt>$<key>.
 func HashPassword(password string) (string, error) {
@@ -163,7 +186,7 @@ func HashPassword(password string) (string, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("auth: read random salt: %w", err)
 	}
-	key := argon2.IDKey([]byte(password), salt, hashTime, hashMemory, hashThreads, hashKeyLen)
+	key := idKey([]byte(password), salt, hashTime, hashMemory, hashThreads, hashKeyLen)
 	return fmt.Sprintf("$argon2id$v=%d$"+paramsFormat+"$%s$%s", argon2.Version,
 		hashMemory, hashTime, hashThreads, phcEncoding.EncodeToString(salt), phcEncoding.EncodeToString(key)), nil
 }
@@ -210,7 +233,7 @@ func VerifyPassword(encoded, password string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	got := argon2.IDKey([]byte(password), h.salt, h.time, h.memory, h.threads, uint32(len(h.key)))
+	got := idKey([]byte(password), h.salt, h.time, h.memory, h.threads, uint32(len(h.key)))
 	return subtle.ConstantTimeCompare(got, h.key) == 1, nil
 }
 
