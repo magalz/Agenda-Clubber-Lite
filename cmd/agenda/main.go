@@ -411,14 +411,16 @@ func purgeLoop(ctx context.Context, log *slog.Logger, repos domain.Repos) {
 	}
 }
 
-// purgeExpired deletes the expired sessions and the used or expired tokens. The
-// two are independent: a failure of the first does not skip the second. Each logs
-// the number it removed at Info, also when it is 0, or its failure at Error; a
-// failure caused by the shutdown is not logged.
+// purgeExpired deletes the expired sessions, the used or expired tokens and the
+// emails sent or given up more than outboxRetention ago. The three are
+// independent: a failure of one does not skip the others. Each logs the number it
+// removed at Info, also when it is 0, or its failure at Error; a failure caused
+// by the shutdown is not logged.
 func purgeExpired(ctx context.Context, log *slog.Logger, repos domain.Repos) {
 	now := time.Now().UTC()
 	sessions, sessionsErr := repos.Sessions.DeleteExpired(ctx, now)
 	tokens, tokensErr := repos.Tokens.DeleteExpired(ctx, now)
+	emails, emailsErr := repos.Outbox.DeleteFinishedBefore(ctx, now.Add(-outboxRetention))
 	if ctx.Err() != nil {
 		return
 	}
@@ -431,6 +433,11 @@ func purgeExpired(ctx context.Context, log *slog.Logger, repos domain.Repos) {
 		log.Error("cleanup: removing expired tokens failed", "err", tokensErr)
 	} else {
 		log.Info("cleanup: expired tokens removed", "count", tokens)
+	}
+	if emailsErr != nil {
+		log.Error("cleanup: removing finished emails failed", "err", emailsErr)
+	} else {
+		log.Info("cleanup: finished emails removed", "count", emails)
 	}
 }
 

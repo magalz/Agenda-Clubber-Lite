@@ -97,9 +97,19 @@ func (r outbox) MarkFailed(ctx context.Context, id string, lastError string, ret
 	})
 }
 
-// DeleteFinishedBefore is a stub.
+// DeleteFinishedBefore deletes, in one DeleteMany, the messages sent before the
+// cutoff and the messages given up that were created before it. A message that
+// is neither sent nor given up matches neither branch.
 func (r outbox) DeleteFinishedBefore(ctx context.Context, cutoff time.Time) (int, error) {
-	return 0, nil
+	filter := bson.M{"$or": bson.A{
+		bson.M{"sent_at": bson.M{"$lt": cutoff}},
+		bson.M{"sent_at": nil, "gave_up": true, "created_at": bson.M{"$lt": cutoff}},
+	}}
+	res, err := r.coll().DeleteMany(ctx, filter)
+	if err != nil {
+		return 0, wrap("delete finished messages", err)
+	}
+	return int(res.DeletedCount), nil
 }
 
 // update applies update to one message; an ID that names none is ErrNotFound.
