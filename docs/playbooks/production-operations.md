@@ -66,7 +66,7 @@ db.getSiblingDB('admin').createUser({
 | `<pasta-de-backup>/secundaria.archive.gz` | dump anterior | `0600` |
 | `<pasta-de-pre-upgrade>/` (fora de `<pasta-de-backup>`) | dumps de antes de cada atualização (seção 4) | `0700` / `0600` |
 
-O dump contém e-mails, telefones e hashes de senha: por isso `umask 077`, diretório `0700` e nada disso em repositório, chat ou ticket.
+O dump contém e-mails, telefones e hashes de senha (e, por ser do servidor inteiro com `--oplog`, também `admin.system.users`, as credenciais SCRAM dos usuários do MongoDB): por isso `umask 077`, diretório `0700` e nada disso em repositório, chat ou ticket.
 
 ### 2.4 Script de backup e rotação
 
@@ -176,6 +176,14 @@ rsync -a --delete --delay-updates --exclude='*.novo' -e "ssh -i <chave-privada-d
 
 (Com `rrsync`, a origem é a raiz da pasta de backup, `:/`.) `--delete` faz a réplica espelhar a VM: o secundário antigo some de lá junto com o da VM, e `--delay-updates` troca os arquivos só no fim da transferência. Na réplica, `<pasta-da-replica>` é `0700` e os arquivos `0600`. `não validado: conferir no primeiro deploy` (chave, `rrsync`, rsync e agendamento).
 
+**A réplica apaga a própria secundária no mesmo instante da VM.** No servidor do dono, uma linha de cron (ou timer) roda **domingo às 03:00**, antes do rsync das 03:30, com o relógio em NTP nas duas máquinas. `não validado: conferir no primeiro deploy`:
+
+```
+0 3 * * 0  rm -f <pasta-da-replica>/secundaria.archive.gz
+```
+
+Sem isso o `--delete` só tiraria a secundária antiga às 03:30 e depois do dump. Se o dump da VM atrasar (VM desligada, `Persistent=true`), a réplica fica sem a secundária por mais tempo: só perde redundância, nunca estoura o prazo.
+
 Limites: a réplica espelha também um erro (se a VM ficar com a pasta vazia, a réplica esvazia na próxima rodada, e `gzip -t` do script impede só dumps ruins, não pasta vazia). Disco criptografado e acesso físico ao servidor do dono são decisão dele.
 
 ### 2.7 Consequência para a promessa de 14 dias
@@ -183,7 +191,7 @@ Limites: a réplica espelha também um erro (se a VM ficar com a pasta vazia, a 
 Pior caso: a pessoa é apagada em T, logo depois de o dump W0 (domingo, 03:00) ter lido o banco; W0 a contém.
 
 - **VM:** W0 vira primária, depois secundária, e é apagada **no início** da segunda rodada seguinte, W0 + 14 dias. Como T é posterior ao instante em que W0 leu o banco, o dado sai da VM em até T + 14 dias. Por isso o script apaga a secundária antes do dump novo; se apagasse depois, o prazo estouraria pela duração do dump.
-- **Réplica:** o servidor do dono espelha às 03:30, então W0 sai de lá em W0 + 14 dias + 30 minutos. Isso pode passar de T + 14 dias por até **30 minutos mais a duração do dump** (T cai dentro da janela do dump). O texto do aviso de privacidade deve dizer "em até 14 dias" sabendo dessa folga de minutos, ou o dono escolhe um prazo de 15 dias. **Pergunta aberta ao dono.**
+- **Réplica:** o servidor do dono apaga a própria `secundaria.archive.gz` às 03:00 de domingo (2.6), o mesmo instante em que a VM apaga a dela, e só depois puxa o dump novo às 03:30. Logo W0 sai de lá em W0 + 14 dias, antes de T + 14 dias, e **o prazo vale nas duas máquinas**, desde que o cron da réplica rode (confira o `ls -l --time-style=long-iso` de lá).
 - **Falhas:** uma rodada que falhou ou um espelhamento que não rodou adia a saída pelo mesmo tempo (e a VM fica com uma só cópia, 2.4): confira as datas dos dois arquivos (`ls -l --time-style=long-iso`) ao atender um pedido de exclusão.
 - Dumps avulsos de pré-atualização (seção 4) também contêm o dado e têm o próprio prazo.
 
@@ -199,7 +207,7 @@ Use quando o banco foi perdido ou corrompido. **Tudo que mudou depois do dump se
    cd <pasta-do-compose>
    podman compose stop app
    ```
-3. Restaure no replica set em execução. O usuário que restaura precisa do papel `restore` (e, para `--oplogReplay`, de acesso ao `local`; se o usuário de backup do passo 2.2 não bastar, crie um com `restore` e `readWrite`/`dbAdmin` em `<banco>`; a senha vai no arquivo de configuração `/run/secrets/mongo-restore.yml`, mesmo formato do de backup):
+3. Restaure no replica set em execução. O usuário que restaura precisa do papel `restore` (e, para `--oplogReplay`, a documentação do MongoDB pede um papel definido pelo operador com a ação `anyAction` em `anyResource`, porque `restore` não basta; `não validado`: se isso for indesejável, restaure sem `--oplogReplay`, como abaixo; crie o usuário com `restore` e `readWrite`/`dbAdmin` em `<banco>`; a senha vai no arquivo de configuração `/run/secrets/mongo-restore.yml`, mesmo formato do de backup):
    ```bash
    gunzip -c <arquivo> | podman compose exec -T mongo mongorestore \
        --config=/run/secrets/mongo-restore.yml --archive \
@@ -220,7 +228,7 @@ gunzip -c <pasta-de-backup>/primaria.archive.gz | podman compose exec -T mongo m
     --nsInclude='<banco>.*' --nsFrom='<banco>.*' --nsTo='<banco>_drill.*'
 ```
 
-Conferir (interativo, senha pedida): compare contagens com a produção. `não validado: conferir no primeiro deploy`:
+Conferir (abra o `mongosh` interativo como em 6.3, senha pedida): compare contagens com a produção. `não validado: conferir no primeiro deploy`:
 
 ```js
 const d = db.getSiblingDB('<banco>_drill');
@@ -272,7 +280,7 @@ Todos os comandos desta seção: `não validado: conferir no primeiro deploy`.
 
 ### 4.2 Por que o usuário do banco precisa de `dbAdmin`
 
-`createCollection`, `collMod` e `createIndexes` são ações de administração do banco. Por isso o usuário que a aplicação usa (`MONGO_URI`) tem os papéis `readWrite` **e** `dbAdmin` em `<banco>`, e a aplicação não sobe sem eles. Um usuário só com `readWrite` falha no `collMod`. Conferir no primeiro deploy se o usuário do runbook tem os dois papéis.
+`readWrite` já permite criar coleções e índices, mas **não** o `collMod`, que o `EnsureSchema` usa para substituir o validador. Por isso o usuário que a aplicação usa (`MONGO_URI`) tem os papéis `readWrite` **e** `dbAdmin` em `<banco>`, e a aplicação não sobe sem eles. Conferir no primeiro deploy se o usuário do runbook tem os dois papéis.
 
 ## 5. Reversão (rollback)
 
@@ -305,9 +313,9 @@ O remetente do pedido pode ser forjado e a conta pode ter outro endereço. Antes
 ### 6.2 O que olhar antes de apagar
 
 - **Admin?** Não apague a conta com `is_admin: true` por este procedimento.
-- **A pessoa é o Master (criadora, `collectives.created_by`) ou o único Administrador de algum coletivo?** A exclusão **limpa** `created_by` do coletivo (que fica sem Master) e remove o vínculo; se ela era o único Administrador (vínculo `role: "owner"`, `status: "approved"`, de conta ativa), o coletivo fica sem ninguém que decida pedidos de entrada ou crie eventos (regras em `internal/approvals/joins.go`: `Demote` recusa deixar o coletivo sem Administrador, `ErrLastOwner`, e o Master nunca é rebaixado, `ErrMaster`). Se houver outro membro aprovado, **promova-o antes** (pelo Admin, em `/admin`, ou o próprio Master em `/coletivo/<id>`); se não houver, **avise o dono** da decisão do que fazer com o coletivo e seus eventos (os eventos ficam, com `created_by`/`updated_by` limpos).
+- **A pessoa é o Master (criadora, `collectives.created_by`) ou o único Administrador de algum coletivo?** A exclusão **limpa** `created_by` do coletivo (que fica sem Master) e remove o vínculo; se ela era o único Administrador (vínculo `role: "owner"`, `status: "approved"`, de conta ativa), o coletivo fica sem ninguém que decida pedidos de entrada ou crie eventos (regras em `internal/approvals/joins.go`: `Demote` recusa deixar o coletivo sem Administrador, `ErrLastOwner`, e o Master nunca é rebaixado, `ErrMaster`). A promoção só existe em `POST /coletivo/<id>/membro/promover` (`internal/web/routes_collective.go`): qualquer Administrador aprovado do coletivo promove um Membro aprovado, de conta ativa, em `/coletivo/<id>`; o Admin **não** promove a partir de `/admin` (`approvals.Promote`, `internal/approvals/joins.go`). Se ela é o único Administrador, peça que **ela promova alguém antes** da exclusão; se não houver quem promover, **avise o dono** da decisão do que fazer com o coletivo e seus eventos (os eventos ficam, com `created_by`/`updated_by` limpos). Um coletivo bloqueado para alteração (`locked`) precisa ser desbloqueado em `/admin` antes, porque `Promote` o recusa (`ErrLocked`).
 
-- **A pessoa criou algum coletivo ainda pendente?** O app, ao rejeitar ou ao purgar uma conta, apaga antes os coletivos pendentes criados por ela (`internal/approvals/accounts.go`, `internal/accounts/profile.go`); o procedimento manual não faz isso, e o coletivo ficaria na fila de `/admin` sem criador e sem vínculo. Liste-os com a consulta abaixo (`pendentes`) e **rejeite cada um em `/admin` antes** de apagar a conta.
+- **A pessoa criou algum coletivo ainda pendente?** O app, ao rejeitar ou ao purgar uma conta, apaga antes os coletivos pendentes criados por ela (`internal/approvals/accounts.go`, `internal/accounts/profile.go`); o procedimento manual não faz isso, e o coletivo ficaria na fila de `/admin` sem criador e sem vínculo. Liste-os com a consulta abaixo (`pendentes`) e **rejeite cada um em `/admin`**. Atenção à ordem: rejeitar com a conta ainda existente envia e-mail de rejeição à pessoa e grava no histórico uma entrada com o nome dela; se ela não deve receber nada, apague a conta primeiro e rejeite o coletivo depois (o app trata o criador já apagado sem e-mail e sem nome, `internal/approvals/collectives.go`).
 
 A consulta que lista o que a pessoa tem (somente leitura, `não validado: conferir no primeiro deploy`):
 
