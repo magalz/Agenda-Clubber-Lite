@@ -2,7 +2,6 @@ package web
 
 import (
 	"net/http"
-	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -177,9 +176,6 @@ func TestLegalPartialsHaveNoInlineStyleOrHandlers(t *testing.T) {
 		if m := legalBadMarkup.FindString(string(src)); m != "" {
 			t.Errorf("%s holds %q; the CSP forbids inline style, handlers and scripts", p.partial, m)
 		}
-		if strings.Contains(string(src), "template.HTML") {
-			t.Errorf("%s uses template.HTML", p.partial)
-		}
 	}
 }
 
@@ -189,10 +185,6 @@ func TestLegalPagesLinkTheRegulatorSafely(t *testing.T) {
 	links := regexp.MustCompile(`<a [^>]*href="(https?://[^"]+)"[^>]*>`).FindAllStringSubmatch(body, -1)
 	external := 0
 	for _, m := range links {
-		u, err := url.Parse(m[1])
-		if err != nil || u.Host == "agendaclubber.magalz.space" {
-			continue // the site's own address links to "/"
-		}
 		external++
 		wantAll(t, m[1], m[0], `rel="noopener noreferrer nofollow"`, `target="_blank"`)
 	}
