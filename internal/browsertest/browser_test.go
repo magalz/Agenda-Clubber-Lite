@@ -178,6 +178,126 @@ func TestBrowserResetChecklistLeavesNoUnmetItem(t *testing.T) {
 	}
 }
 
+// TestBrowserSignupAcceptanceUnlocksAtTheEndOfTheText checks the termsAccept component: the box starts disabled
+// with its hint showing, a scroll to the end of the legal text enables it and hides the hint, and the sign-up then
+// goes through.
+func TestBrowserSignupAcceptanceUnlocksAtTheEndOfTheText(t *testing.T) {
+	store := mongotest.New(t)
+	loc, err := time.LoadLocation(config.DefaultTZ)
+	if err != nil {
+		t.Fatalf("load tz: %v", err)
+	}
+	srv := startApp(t, store, loc, nil)
+	ctx, timeoutCancel := context.WithTimeout(newBrowser(t), 60*time.Second)
+	t.Cleanup(timeoutCancel)
+
+	const (
+		box  = `input[name="aceite"]`
+		hint = `#aceite-hint`
+	)
+	if err := chromedp.Do(ctx,
+		chromedp.EmulateViewport(1280, 800),
+		chromedp.Navigate(srv.URL+"/cadastro"),
+		chromedp.WaitVisible(hint),
+	); err != nil {
+		t.Fatalf("open the sign-up page: %v", err)
+	}
+	disabled, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.querySelector('`+box+`').disabled`))
+	if err != nil || !disabled {
+		t.Fatalf("the box must start disabled: disabled=%v err=%v", disabled, err)
+	}
+	scrolls, err := chromedp.Run(ctx, chromedp.Evaluate[bool](
+		`(() => { const r = document.querySelector('.terms-scroll'); return r.scrollHeight > r.clientHeight && getComputedStyle(r).overflowY === 'auto'; })()`))
+	if err != nil || !scrolls {
+		t.Fatalf("the legal region must scroll inside the page: scrolls=%v err=%v", scrolls, err)
+	}
+
+	// Halfway is not the end.
+	if _, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => { const r = document.querySelector('.terms-scroll'); r.scrollTop = (r.scrollHeight - r.clientHeight) / 2; return true; })()`)); err != nil {
+		t.Fatalf("scroll halfway: %v", err)
+	}
+	if err := chromedp.Do(ctx, chromedp.Sleep(200*time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	disabled, err = chromedp.Run(ctx, chromedp.Evaluate[bool](`document.querySelector('`+box+`').disabled`))
+	if err != nil || !disabled {
+		t.Fatalf("the box must stay disabled halfway: disabled=%v err=%v", disabled, err)
+	}
+
+	if _, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => { const r = document.querySelector('.terms-scroll'); r.scrollTop = r.scrollHeight; return true; })()`)); err != nil {
+		t.Fatalf("scroll to the end: %v", err)
+	}
+	enabled, err := chromedp.Run(ctx, chromedp.Poll[bool](`!document.querySelector('`+box+`').disabled`, chromedp.WithPollingInterval(50*time.Millisecond)))
+	if err != nil || !enabled {
+		t.Fatalf("the box must enable at the end of the text: enabled=%v err=%v", enabled, err)
+	}
+	hintHidden, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.querySelector('`+hint+`').hidden`))
+	if err != nil || !hintHidden {
+		t.Errorf("the hint must hide once the box is enabled: hidden=%v err=%v", hintHidden, err)
+	}
+	// Once enabled it stays enabled, even scrolled back to the top.
+	if _, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`(() => { document.querySelector('.terms-scroll').scrollTop = 0; return true; })()`)); err != nil {
+		t.Fatalf("scroll back to the top: %v", err)
+	}
+	if err := chromedp.Do(ctx, chromedp.Sleep(200*time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
+	stays, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`!document.querySelector('`+box+`').disabled`))
+	if err != nil || !stays {
+		t.Errorf("the box must stay enabled: enabled=%v err=%v", stays, err)
+	}
+
+	const pw = "UatSignupSenha!2026#77"
+	if err := chromedp.Do(ctx,
+		chromedp.SendKeys(`#name`, "Pessoa Browser"),
+		chromedp.SendKeys(`#email`, "pessoa@example.com"),
+		chromedp.SendKeys(`#phone`, "85999990001"),
+		chromedp.SendKeys(`#password`, pw),
+		chromedp.SendKeys(`#password_confirm`, pw),
+		chromedp.Click(`input[name="collective_kind"][value="coletivo"]`),
+		chromedp.SendKeys(`#collective_name`, "Coletivo Novo Browser"),
+		chromedp.Click(`input[name="role"][value="owner"]`),
+		chromedp.Click(box),
+		chromedp.Click(`button[type="submit"]`),
+		chromedp.WaitVisible(`h1.panel__title`),
+	); err != nil {
+		t.Fatalf("fill and submit the sign-up: %v", err)
+	}
+	title, err := chromedp.Run(ctx, chromedp.Poll[string](`document.querySelector('h1.panel__title').textContent.trim() === 'Confira seu e-mail' ? 'Confira seu e-mail' : ''`, chromedp.WithPollingInterval(50*time.Millisecond)))
+	if err != nil || title != "Confira seu e-mail" {
+		t.Errorf("the sign-up should end on the check-your-email page: title=%q err=%v", title, err)
+	}
+}
+
+// TestBrowserLegalPagesDoNotOverflowAtPhoneWidth: at 375px nothing widens the page; the tables scroll inside
+// their wrapper.
+func TestBrowserLegalPagesDoNotOverflowAtPhoneWidth(t *testing.T) {
+	store := mongotest.New(t)
+	loc, err := time.LoadLocation(config.DefaultTZ)
+	if err != nil {
+		t.Fatalf("load tz: %v", err)
+	}
+	srv := startApp(t, store, loc, nil)
+	ctx, timeoutCancel := context.WithTimeout(newBrowser(t), 60*time.Second)
+	t.Cleanup(timeoutCancel)
+
+	if err := chromedp.Do(ctx, chromedp.EmulateViewport(375, 812)); err != nil {
+		t.Fatalf("emulate a 375px viewport: %v", err)
+	}
+	for _, path := range []string{"/cadastro", "/termos", "/privacidade"} {
+		if err := chromedp.Do(ctx, chromedp.Navigate(srv.URL+path), chromedp.WaitVisible(`footer`)); err != nil {
+			t.Fatalf("open %s: %v", path, err)
+		}
+		over, err := chromedp.Run(ctx, chromedp.Evaluate[bool](`document.documentElement.scrollWidth > document.documentElement.clientWidth`))
+		if err != nil {
+			t.Fatalf("check %s: %v", path, err)
+		}
+		if over {
+			t.Errorf("horizontal overflow on %s at 375x812", path)
+		}
+	}
+}
+
 // startApp serves the app on a test server whose URL is its Origin; a non-nil
 // now replaces the app's clock.
 func startApp(t *testing.T, store domain.Store, loc *time.Location, now func() time.Time) *httptest.Server {
