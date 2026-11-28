@@ -256,26 +256,28 @@ podman compose -f compose.prod.yml exec mongo mongosh --quiet --eval \
 
 ### 5.3 Usuários
 
-Crie o `root` na exceção de localhost e, autenticado como ele, o usuário do app. A senha vem do ambiente do container (`.env.mongo`) e a do app de uma variável do shell lida sem eco; nada vai em argumento de linha de comando do host.
+Crie o `root` na exceção de localhost e, autenticado como ele, o usuário do app. Nenhuma senha vai em argumento de linha de comando do host: a do `root` vem do ambiente do container (`.env.mongo`) e a do app é digitada no prompt do `mongosh`.
 
 ```sh
-read -rs APP_DB_PASSWORD     # a mesma <SENHA_HEX_DO_APP> do MONGO_URI
-
 podman compose -f compose.prod.yml exec mongo mongosh --quiet --eval '
   db.getSiblingDB("admin").createUser({
     user: "root", pwd: process.env.MONGO_ROOT_PASSWORD, roles: ["root"]
   })'
 
-podman compose -f compose.prod.yml exec -e APP_DB_PASSWORD="$APP_DB_PASSWORD" mongo \
-  sh -c 'mongosh --quiet -u root -p "$MONGO_ROOT_PASSWORD" --authenticationDatabase admin --eval "
-    db.getSiblingDB(\"agenda\").createUser({
-      user: \"agenda_app\", pwd: process.env.APP_DB_PASSWORD,
-      roles: [{role: \"readWrite\", db: \"agenda\"}, {role: \"dbAdmin\", db: \"agenda\"}]
-    })"'
-unset APP_DB_PASSWORD
+# Shell interativo: o mongosh pede a senha do root (a de .env.mongo).
+podman compose -f compose.prod.yml exec mongo mongosh -u root --authenticationDatabase admin
 ```
 
-`não validado: conferir no primeiro deploy` (o aninhamento de aspas, em especial).
+No prompt do `mongosh`, digite (ele pede a senha do app, que deve ser a mesma `<SENHA_HEX_DO_APP>` do `MONGO_URI`) e saia com `exit`:
+
+```js
+db.getSiblingDB("agenda").createUser({
+  user: "agenda_app", pwd: passwordPrompt(),
+  roles: [{role: "readWrite", db: "agenda"}, {role: "dbAdmin", db: "agenda"}]
+})
+```
+
+`não validado: conferir no primeiro deploy`.
 
 **Por que `readWrite` e `dbAdmin`.** O `readWrite` cobre os dados. O `dbAdmin` é necessário porque, a cada partida, o app executa `EnsureSchema`, que roda `collMod` (validadores de esquema) e cria índices (`internal/store/mongostore/schema.go`, `cmd/agenda/main.go` em `openStore`). Sem `dbAdmin` a partida falha com `cannot create the database schema`. O usuário do app **não** recebe `root` nem papel em outro banco.
 
@@ -338,7 +340,7 @@ Tudo no painel; `não validado: conferir no primeiro deploy` cada passo e cada n
 
 ### 7.2 Access somente em `/admin`
 
-Zero Trust, Access, Applications: uma aplicação self-hosted para `agendaclubber.magalz.space` com **dois** caminhos: `/admin` e `/admin/*`. O resto do site **não** passa pelo Access (cadastro, login e o calendário são abertos ao navegador de qualquer pessoa aprovada). Política: permitir só o e-mail do operador (código por e-mail). O Access é uma segunda barreira: o app já exige login e o papel de Admin em `/admin` (`internal/web/app.go`).
+Zero Trust, Access, Applications: uma aplicação self-hosted para `agendaclubber.magalz.space` com **dois** caminhos: `/admin` e `/admin/*`. O resto do site **não** passa pelo Access (cadastro e login são abertos a qualquer pessoa; só a aprovação dá acesso ao app). Política: permitir só o e-mail do operador (código por e-mail). O Access é uma segunda barreira: o app já exige login e o papel de Admin em `/admin` (`internal/web/app.go`).
 
 Confirmação: um navegador sem sessão do Access abrindo `/admin` cai na tela do Access; abrindo `/calendario`, não.
 
