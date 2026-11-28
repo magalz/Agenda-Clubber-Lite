@@ -45,7 +45,6 @@ func (noStore) Repos() domain.Repos { return domain.Repos{} }
 func (noStore) WithTx(context.Context, func(context.Context, domain.Repos) error) error {
 	panic("main test: noStore.WithTx")
 }
-func (noStore) Ping(context.Context) error  { return nil }
 func (noStore) Close(context.Context) error { return nil }
 
 func getenvOf(kv ...string) func(string) string {

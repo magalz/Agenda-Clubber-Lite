@@ -55,7 +55,6 @@ func (stubStore) Repos() domain.Repos { return domain.Repos{} }
 func (stubStore) WithTx(context.Context, func(context.Context, domain.Repos) error) error {
 	panic("web test: stubStore.WithTx")
 }
-func (stubStore) Ping(context.Context) error  { return nil }
 func (stubStore) Close(context.Context) error { return nil }
 
 // newTestApp builds the production-mode App the handler and layout tests share,
