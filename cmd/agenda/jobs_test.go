@@ -107,7 +107,7 @@ func setJobIntervals(t *testing.T, daily, cleanup time.Duration) {
 func TestPurgeLoopSurvivesAPanicAndRunsTheNextTick(t *testing.T) {
 	setJobIntervals(t, time.Hour, 10*time.Millisecond)
 	sessions := &panicSessions{}
-	repos := domain.Repos{Sessions: sessions, Tokens: &countTokens{}}
+	repos := domain.Repos{Sessions: sessions, Tokens: &countTokens{}, Outbox: &fakeOutbox{}}
 	var logs jobLogBuf
 	wait := runJob(t, func(ctx context.Context) { purgeLoop(ctx, jobLogger(&logs), repos) })
 
