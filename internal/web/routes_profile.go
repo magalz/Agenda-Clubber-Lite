@@ -77,7 +77,7 @@ func (a *App) profileData(c *gin.Context, u domain.User, code, alert string) Pag
 		Title: "Editar Perfil", Nav: "perfil",
 		Form: url.Values{
 			"name":              {u.Name},
-			"phone":             {u.Phone},
+			"phone":             {fmtPhone(u.Phone)},
 			"phone_is_whatsapp": {whatsapp},
 		},
 		Data: v,
