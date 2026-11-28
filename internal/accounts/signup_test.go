@@ -473,7 +473,7 @@ func TestSignupFieldValidation(t *testing.T) {
 		{"collective name without a comparable key", func(in *SignupInput) { in.CollectiveName = "\u0301\u0301" }, []string{"collective"}, nil},
 		{"every field at once", func(in *SignupInput) {
 			*in = SignupInput{Email: "x", Phone: "1", Password: "a", PasswordConfirm: "b"}
-		}, []string{"name", "email", "phone", "password", "password_confirm", "collective_kind", "collective", "role"}, nil},
+		}, []string{"name", "email", "phone", "password", "password_confirm", "collective_kind", "collective", "role", "aceite"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
