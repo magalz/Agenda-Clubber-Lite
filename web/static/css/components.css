@@ -642,6 +642,93 @@
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
+/* ==== Legal text ====
+   The Termos de Uso and the Aviso de Privacidade (partials/legal-termos.html, legal-privacidade.html), on /termos,
+   /privacidade and, in full, inside the sign-up page's scroll region. The block that holds the partial is
+   <div|section class="legal stack">; the partial starts at h2 (the page heading comes from the layout).
+   Classes of the markup: legal__doc (the h2 that names a document where the sign-up page puts two together),
+   legal__list (a <ul> of <li>), legal__table-wrap (a div around a <table>: it scrolls sideways by itself, so a wide
+   table never widens the page) and legal__table (<table> with <th scope="col"> in a <thead>). Plain h2 and h3 of
+   the text are the section titles. Headings are reset to inherit in base.css, so they are set here. */
+.legal > * {
+  min-width: 0;
+}
+.legal h2 {
+  margin-top: var(--space-4);
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: 700;
+}
+.legal h3 {
+  margin-top: var(--space-2);
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+  font-weight: 700;
+}
+.legal h2.legal__doc {
+  margin-top: 0;
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-line);
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+.legal__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-left: var(--space-5);
+  list-style: disc;
+  line-height: var(--leading-relaxed);
+}
+.legal__table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.legal__table {
+  width: 100%;
+  min-width: 32rem;
+  border: 1px solid var(--color-control);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.legal__table th,
+.legal__table td {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-line);
+  text-align: left;
+  vertical-align: top;
+}
+.legal__table th {
+  background: var(--color-surface);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+/* ==== Terms acceptance (sign-up page, termsAccept component of app.js) ====
+   <div class="stack terms-accept" x-data="termsAccept"> holds <div class="terms-scroll stack stack--lg" tabindex="0"
+   role="region" aria-label="..."> (the two .legal sections) and then the .field with the acceptance checkbox, its hint
+   and its error. The region has a fixed maximum height and scrolls inside the page; it takes focus so the keyboard
+   can scroll it. min-width: 0 lets it shrink in the form instead of following a wide table. */
+.terms-accept {
+  min-width: 0;
+}
+.terms-scroll {
+  max-height: 24rem;
+  overflow-y: auto;
+  padding: var(--space-4);
+  border: 1px solid var(--color-control);
+  background: var(--color-bg-elev);
+}
+.terms-scroll:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
 /* ==== Panel ====
    The neon frame comes from base.css (`.panel:not(.panel--plain)`), so a bare .panel is neon, as in
    CircuitoNE. Note: backdrop-filter makes a panel the containing block of position:fixed descendants, so never put a
