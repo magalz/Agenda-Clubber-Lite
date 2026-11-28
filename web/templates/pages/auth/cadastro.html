@@ -60,7 +60,10 @@
       {{template "field-error" (dict "Errors" .Errors "Field" "role")}}
     </fieldset>
     </div>
-    <p class="hint">antes de criar a conta, leia os <a href="/termos" target="_blank" rel="noopener noreferrer">termos de uso</a> e o <a href="/privacidade" target="_blank" rel="noopener noreferrer">aviso de privacidade</a> (abrem em outra aba).</p>
+    <div class="field">
+      <label class="check"><input type="checkbox" name="aceite" value="1" required{{with index .Errors "aceite"}} aria-invalid="true" aria-describedby="erro-aceite"{{end}}> tenho 18 anos ou mais e li e aceito os <a href="/termos" target="_blank" rel="noopener noreferrer">Termos de Uso</a> e o <a href="/privacidade" target="_blank" rel="noopener noreferrer">Aviso de Privacidade</a></label>
+      {{template "field-error" (dict "Errors" .Errors "Field" "aceite")}}
+    </div>
     <button class="btn btn--solid" type="submit">[→] CRIAR CONTA</button>
   </form>
   <p><a href="/entrar">já tenho conta</a></p>
