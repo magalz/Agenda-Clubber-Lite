@@ -212,7 +212,7 @@ func RejectAccount(ctx context.Context, store domain.Store, origin string, actor
 
 // BlockAccount disables the active account of userID for the site admin actor:
 // it ends every session of the person, so the block takes effect on their next
-// request, and writes an audit entry with the optional reason (cleaned by
+// request, deletes their tokens (reset and email-change links), and writes an audit entry with the optional reason (cleaned by
 // CheckReason), in the same transaction. It queues no email: the person is shut
 // out, not told a decision about a request. The person's collectives and requests
 // stay as they are.
@@ -248,6 +248,9 @@ func BlockAccount(ctx context.Context, store domain.Store, actor domain.User, us
 		}
 		if err := r.Sessions.DeleteForUser(ctx, person.ID, nil); err != nil {
 			return wrap(step+": end sessions", err)
+		}
+		if _, err := r.Tokens.DeleteForUser(ctx, person.ID); err != nil {
+			return wrap(step+": delete tokens", err)
 		}
 		e := auditBy(domain.AuditAccountBlocked, actor, now)
 		e.UserID, e.UserName, e.Reason = person.ID, person.Name, reason
