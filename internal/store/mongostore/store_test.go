@@ -469,14 +469,18 @@ func TestOpenGivesEveryOperationADeadline(t *testing.T) {
 	db := "acltest_" + bson.NewObjectID().Hex()
 	mongotest.DropOnCleanup(t, uri, db)
 
-	s, err := mongostore.OpenWithTimeout(t.Context(), uri, db, 300*time.Millisecond)
+	// The setup runs under its own generous deadline, which replaces the short
+	// client timeout: a busy test server must not fail the open or the insert.
+	setup, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	s, err := mongostore.OpenWithTimeout(setup, uri, db, 300*time.Millisecond)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
 	t.Cleanup(func() { _ = s.Close(context.Background()) })
 
 	coll := s.DB().Collection("slow")
-	if _, err := coll.InsertOne(t.Context(), bson.M{"x": 1}); err != nil {
+	if _, err := coll.InsertOne(setup, bson.M{"x": 1}); err != nil {
 		t.Fatalf("insert: %v", err)
 	}
 	// $where runs JavaScript on the server for each document: it outlasts the timeout.
