@@ -59,7 +59,6 @@
   --tint-accent-15: color-mix(in srgb, var(--accent) 15%, transparent);
   --tint-white-2: rgba(255, 255, 255, 0.02); /* CRT grid lines */
   --tint-white-5: rgba(255, 255, 255, 0.05);
-  --tint-black-25: rgba(0, 0, 0, 0.25); /* scanlines */
   --backdrop: rgba(0, 0, 0, 0.7);
   --glass-bg: color-mix(in srgb, var(--color-bg) 90%, transparent);
   --panel-glass: color-mix(in srgb, var(--color-surface) 70%, transparent);
@@ -133,9 +132,7 @@
   /* ---- Stacking ---- */
   --z-header: 40;
   --z-sidebar: 45;
-  --z-dock: 50;
   --z-skip: 200;
-  --z-bar: 300;
 
   /* ---- Motion ---- */
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);

@@ -72,7 +72,6 @@
               <div class="cluster">
                 <button class="btn btn--solid btn--sm" type="button">Pequeno</button>
                 <button class="btn btn--solid" type="button">Padrão</button>
-                <button class="btn btn--solid btn--lg" type="button">Grande</button>
               </div>
             </div>
             <div class="stack stack--sm">
@@ -202,7 +201,7 @@
               <h3 class="uppercase-label muted">Seletor numérico</h3>
               <div class="cluster">
                 <div class="spinner">
-                  <input class="spinner__value" type="number" min="0" max="23" value="23" aria-label="Horas">
+                  <input class="input" type="number" min="0" max="23" value="23" aria-label="Horas">
                   <span class="spinner__btns">
                     <button class="spinner__btn" type="button" aria-label="Aumentar horas">▲</button>
                     <button class="spinner__btn" type="button" aria-label="Diminuir horas">▼</button>
@@ -210,7 +209,7 @@
                   <span class="spinner__unit">h</span>
                 </div>
                 <div class="spinner">
-                  <input class="spinner__value" type="number" min="0" max="59" value="59" aria-label="Minutos">
+                  <input class="input" type="number" min="0" max="59" value="59" aria-label="Minutos">
                   <span class="spinner__btns">
                     <button class="spinner__btn" type="button" aria-label="Aumentar minutos">▲</button>
                     <button class="spinner__btn" type="button" aria-label="Diminuir minutos">▼</button>
@@ -336,23 +335,6 @@
               <p class="text-sm">Texto pequeno (<code>text-sm</code>): a descrição de um evento.</p>
               <p class="text-xs muted">Texto bem pequeno (<code>text-xs</code>): nome de quem está logado, avisos de rodapé.</p>
             </div>
-
-            <div class="stack stack--sm">
-              <h3 class="uppercase-label muted">Efeitos (base.css)</h3>
-              <p class="muted text-sm"><code>.neon-border</code> põe a moldura neon em qualquer bloco, e o <code>.panel</code> já vem com ela. <code>.scanlines</code> cobre o bloco com as linhas de um monitor CRT e some quando o sistema pede menos movimento.</p>
-              <div class="neon-border">
-                <div class="panel__body">
-                  <p class="text-sm">Bloco com <code>neon-border</code>.</p>
-                </div>
-              </div>
-              <div class="scanlines">
-                <div class="panel__body cluster">
-                  <button class="btn btn--solid btn--sm" type="button">Entrar</button>
-                  <span class="badge badge--accent">Ao vivo</span>
-                  <p class="text-sm">Bloco com <code>scanlines</code>.</p>
-                </div>
-              </div>
-            </div>
           </div>
         </section>
 
@@ -477,36 +459,6 @@
                 <div class="cluster">
                   <button class="btn btn--solid btn--sm" type="button">Editar</button>
                   <button class="btn btn--danger btn--sm" type="button">Excluir</button>
-                </div>
-              </div>
-            </dialog>
-          </details>
-
-          <details>
-            <summary class="btn btn--outline btn--sm">Mostrar o sheet largo, com duas colunas</summary>
-            <dialog class="sheet sheet--wide" open aria-labelledby="sheet-largo-titulo">
-              <div class="sheet__bar">
-                <h3 class="sheet__title" id="sheet-largo-titulo">Novo evento</h3>
-                <form method="dialog">
-                  <button class="btn btn--ghost btn--icon" type="submit" aria-label="Fechar">[✕]</button>
-                </form>
-              </div>
-              <div class="sheet__body">
-                <div class="sheet__columns">
-                  <div class="stack">
-                    <div class="field">
-                      <label class="label label--required" for="s-titulo">Título</label>
-                      <input class="input" id="s-titulo" type="text" autocomplete="off" required>
-                    </div>
-                    <div class="field">
-                      <label class="label" for="s-obs">Observações</label>
-                      <textarea class="textarea" id="s-obs"></textarea>
-                    </div>
-                  </div>
-                  <aside class="sheet__side stack stack--sm">
-                    <h4 class="uppercase-label muted">Na mesma data</h4>
-                    <p class="empty">Nenhum evento nesta data.</p>
-                  </aside>
                 </div>
               </div>
             </dialog>

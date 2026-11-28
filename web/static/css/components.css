@@ -302,12 +302,6 @@
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
 }
-.btn--lg {
-  min-height: 3rem;
-  padding: var(--space-2-5) var(--space-5);
-  font-size: var(--text-base);
-  line-height: var(--leading-base);
-}
 
 .btn--solid {
   border-color: var(--accent);
@@ -523,28 +517,6 @@
   align-items: stretch;
   gap: var(--space-1);
 }
-.spinner__value {
-  box-sizing: content-box;
-  width: 4ch;
-  padding: 0 var(--space-1);
-  border: 1px solid var(--color-control);
-  background-color: var(--color-bg-elev);
-  font-size: var(--text-lg);
-  line-height: var(--leading-lg);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-  color: var(--foreground);
-  appearance: textfield;
-  transition: border-color var(--dur-fast) var(--ease-standard);
-}
-.spinner__value:focus {
-  border-color: var(--accent);
-}
-.spinner__value::-webkit-inner-spin-button,
-.spinner__value::-webkit-outer-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
 .spinner__btns {
   display: flex;
   flex-direction: column;
@@ -671,7 +643,7 @@
 }
 
 /* ==== Panel ====
-   The neon frame comes from base.css (`.neon-border, .panel:not(.panel--plain)`), so a bare .panel is neon, as in
+   The neon frame comes from base.css (`.panel:not(.panel--plain)`), so a bare .panel is neon, as in
    CircuitoNE. Note: backdrop-filter makes a panel the containing block of position:fixed descendants, so never put a
    sheet inside one. */
 .panel {
@@ -1308,9 +1280,6 @@
 .sheet::backdrop {
   background: var(--backdrop);
 }
-.sheet--wide {
-  max-width: 64rem;
-}
 
 /* Enter and exit: a closed dialog is display:none, so display and overlay are transitioned discretely and the
    @starting-style rules (which must come after the [open] rules they mirror) give the entry its first frame. */
@@ -1387,22 +1356,6 @@ body:has(dialog.sheet:modal) {
 @media (min-width: 640px) {
   .sheet__body {
     padding: var(--space-6);
-  }
-}
-
-.sheet__columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-6);
-}
-@media (min-width: 1024px) {
-  .sheet__columns {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-  }
-  .sheet__side {
-    padding-left: var(--space-6);
-    border-left: 1px solid var(--color-line);
-    animation: sheet-in var(--dur-sheet) ease-out both;
   }
 }
 
