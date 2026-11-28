@@ -64,6 +64,7 @@ func newProfileEnv(t *testing.T) profileEnv {
 		u.Name = profileName
 		u.Phone = profileDigits
 		u.PhoneIsWhatsApp = true
+		u.PasswordHash = loginWebHash()
 	})
 	return profileEnv{app: app, store: store, r: app.Router(), logs: logs, user: u, cookie: loginAs(t, app, u)}
 }
@@ -90,8 +91,14 @@ func (e profileEnv) save(form url.Values, mods ...func(*http.Request)) *httptest
 	return post(e.r, profilePath, form.Encode(), append([]func(*http.Request){withCookie(e.cookie)}, mods...)...)
 }
 
+// askEmail posts the new-address form with the account's right current password.
 func (e profileEnv) askEmail(email string, mods ...func(*http.Request)) *httptest.ResponseRecorder {
-	return post(e.r, profileEmailPath, url.Values{"email": {email}}.Encode(), append([]func(*http.Request){withCookie(e.cookie)}, mods...)...)
+	return e.askEmailWith(email, loginTestPassword, mods...)
+}
+
+func (e profileEnv) askEmailWith(email, password string, mods ...func(*http.Request)) *httptest.ResponseRecorder {
+	body := url.Values{"email": {email}, "current_password": {password}}.Encode()
+	return post(e.r, profileEmailPath, body, append([]func(*http.Request){withCookie(e.cookie)}, mods...)...)
 }
 
 // showLink opens the mailed link: a GET that only shows the button and must
@@ -335,6 +342,68 @@ func TestProfileEmailChangeEnqueuesAndRedirects(t *testing.T) {
 	if strings.Contains(rec.Body.String(), profileNewEmail) {
 		t.Error("the redirect names the new address")
 	}
+}
+
+func TestProfilePageAsksForTheCurrentPasswordToChangeTheEmail(t *testing.T) {
+	e := newProfileEnv(t)
+	body := confirmAssertPage(t, e.show(), http.StatusOK, "Editar Perfil",
+		`name="current_password"`, `autocomplete="current-password"`, `type="password"`, `for="current_password"`)
+	if strings.Contains(body, "$ senha") {
+		t.Error("the label carries a literal $ prompt")
+	}
+	if strings.Count(body, `name="current_password"`) != 1 {
+		t.Error("the password field is not only in the email form")
+	}
+}
+
+func TestProfileEmailChangeRefusesAWrongCurrentPassword(t *testing.T) {
+	e := newProfileEnv(t)
+	for name, password := range map[string]string{"wrong": loginTestWrong, "empty": ""} {
+		t.Run(name, func(t *testing.T) {
+			body := confirmAssertPage(t, e.askEmailWith(profileNewEmail, password), http.StatusUnprocessableEntity, "Editar Perfil",
+				`id="erro-current_password">`, `name="email" value="`+profileNewEmail+`"`, profileName)
+			if strings.Contains(body, profileMsgPending) {
+				t.Error("a refused post claims a link was sent")
+			}
+			for _, secret := range []string{loginTestPassword, loginTestWrong} {
+				if strings.Contains(body, secret) {
+					t.Errorf("the page writes a password back: %q", secret)
+				}
+			}
+			if msgs := profileOutbox(t, e.store); len(msgs) != 0 {
+				t.Errorf("%d queued emails after a refused post, want none", len(msgs))
+			}
+		})
+	}
+}
+
+func TestProfileEmailChangeBlocksAClientAfterFiveWrongPasswords(t *testing.T) {
+	e := newProfileEnv(t)
+	e.app.Limits.ProfileEmail = auth.NewLimiter(100, time.Hour)
+	e.app.Limits.ProfileEmailEmail = auth.NewLimiter(100, time.Hour)
+	for i := 1; i <= 5; i++ {
+		if rec := e.askEmailWith(profileNewEmail, loginTestWrong); rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("wrong password %d: status = %d, want 422", i, rec.Code)
+		}
+	}
+	// The sixth post is refused before the password is checked, even with the right one.
+	body := confirmAssertPage(t, e.askEmail(profileNewEmail), http.StatusTooManyRequests, "Editar Perfil",
+		changeMsgLocked, `role="alert"`, `name="email" value="`+profileNewEmail+`"`, profileName)
+	if strings.Contains(body, profileMsgPending) {
+		t.Error("a blocked post claims a link was sent")
+	}
+	if msgs := profileOutbox(t, e.store); len(msgs) != 0 {
+		t.Errorf("%d queued emails from a blocked client, want none", len(msgs))
+	}
+}
+
+func TestProfileEmailChangeAnswersAFreeAndAnOccupiedAddressAlike(t *testing.T) {
+	e := newProfileEnv(t)
+	insertWebUser(t, e.store, "ocupado@example.com")
+	free := e.askEmail(profileNewEmail)
+	taken := e.askEmail("ocupado@example.com")
+	profileWantRedirect(t, free, profilePath+"?msg="+msgEmailPending)
+	profileWantRedirect(t, taken, profilePath+"?msg="+msgEmailPending)
 }
 
 func TestProfileEmailChangeLimitsTheForm(t *testing.T) {

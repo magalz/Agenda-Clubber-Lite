@@ -51,19 +51,38 @@ func UpdateProfile(ctx context.Context, store domain.Store, actor domain.User, n
 }
 
 // RequestEmailChange mails a confirmation link to newEmail and a notice to the
-// account's current address. Nothing about the account changes until the link
-// is followed; the token carries the new address, and Create retires an older
-// unused change_email token of the account.
+// account's current address, after checking currentPassword against the actor's
+// hash. An empty password is a domain.FieldErrors with the key
+// "current_password"; a wrong one is the same field error joined with
+// ErrWrongCurrentPassword (the shape ChangePassword uses), so the web layer can
+// charge the client. Either way nothing is written or mailed. Nothing about
+// the account changes until the link is followed; the token carries the new
+// address, and Create retires an older unused change_email token of the account.
 //
 // An address the account already uses is a domain.FieldErrors with the key
 // "email". An address another account uses gets only that account's
 // existing-account email, and this call still returns nil: the answer cannot
 // tell the person whether the address was free. Any other error is a server
 // error. origin is the site address (APP_ORIGIN) the link starts with.
-func RequestEmailChange(ctx context.Context, store domain.Store, origin string, actor domain.User, newEmail string, now time.Time) error {
+func RequestEmailChange(ctx context.Context, store domain.Store, origin string, actor domain.User, newEmail, currentPassword string, now time.Time) error {
 	email, err := domain.NormalizeEmail(newEmail)
 	if err != nil {
 		return err
+	}
+
+	// The password comes before anything that tells or writes: a stolen session
+	// cannot repoint the account's email without it.
+	if currentPassword == "" {
+		return domain.FieldErrors{"current_password": domain.MsgRequired}
+	}
+	ok, err := auth.VerifyPassword(actor.PasswordHash, currentPassword)
+	if err != nil {
+		return fmt.Errorf("accounts: request email change: check current password: %w", err)
+	}
+	if !ok {
+		var fe domain.FieldErrors
+		fe.Add("current_password", changeMsgWrongCurrent)
+		return errors.Join(ErrWrongCurrentPassword, fe.Err())
 	}
 	if email == actor.Email {
 		return domain.FieldErrors{"email": profileMsgOwnEmail}
