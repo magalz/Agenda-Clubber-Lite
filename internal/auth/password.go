@@ -165,8 +165,16 @@ const maxConcurrentHashes = 4
 // argon2Key is argon2.IDKey; a test replaces it to watch the section.
 var argon2Key = argon2.IDKey
 
-// idKey runs argon2Key.
+// hashSlots is the semaphore behind maxConcurrentHashes: a computation holds
+// one slot while it runs, and a caller with none free blocks until one is.
+var hashSlots = make(chan struct{}, maxConcurrentHashes)
+
+// idKey runs argon2Key inside the semaphore. Every Argon2 computation of the
+// package goes through it. The wait has no context: the HTTP server's own
+// timeouts already bound it, and a context would change every caller.
 func idKey(password, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte {
+	hashSlots <- struct{}{}
+	defer func() { <-hashSlots }()
 	return argon2Key(password, salt, time, memory, threads, keyLen)
 }
 
