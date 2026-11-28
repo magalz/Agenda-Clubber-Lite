@@ -140,7 +140,7 @@ func (a *App) signupSubmit(c *gin.Context) {
 		c.String(http.StatusInternalServerError, "erro interno")
 		return
 	}
-	if !a.Limits.SignupEmail.Allow("signup-email:"+emailHash(in.Email), now) {
+	if !a.Limits.SignupEmail.Allow("signup-email:"+emailHash(in.Email), now) || !a.chargeAnonymousMail("signup", now) {
 		a.page(c, http.StatusTooManyRequests, "auth/cadastro", signupData(kept, msgTooMany))
 		return
 	}

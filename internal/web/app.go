@@ -48,6 +48,36 @@ type Limits struct {
 	PasswordCheck     *auth.Limiter // 30 per minute per user
 	PasswordFailures  *auth.Limiter // 5 wrong passwords per 15 minutes per client: the login block
 	Requests          *auth.Limiter // 10 per hour per user: join requests, new collectives and renames
+	AnonymousMail     *auth.Limiter // 100 per 24 hours for the whole site: emails the flows without login trigger
+}
+
+// The budget of emails that the flows without login (sign-up, resend
+// confirmation, forgot password) may trigger, counted for the whole site. The
+// SMTP account is on a free plan of 1,000 emails a month, all of it available
+// to this site, so one day of abuse can cost at most a tenth of the month and
+// the operator sees it in the log before the rest is gone. The flows behind a
+// login (decisions, join requests, password reminders, the profile email
+// change) are not charged: only a signed-in person can trigger them.
+const (
+	anonymousMailBudget = 100
+	anonymousMailWindow = 24 * time.Hour
+)
+
+// anonymousMailKey is the one key of the budget: it counts the whole site.
+const anonymousMailKey = "anonymous-mail"
+
+// chargeAnonymousMail spends one unit of the site-wide budget for an email the
+// named flow without login may queue, whether or not one ends up queued (the
+// answer must not tell which requests queue). It is the last limiter a flow
+// checks, so a request another limiter or the validation refused spends nothing.
+// A refusal is logged as an Error, with the action and nothing about the person,
+// because it means the budget is spent and the operator should look.
+func (a *App) chargeAnonymousMail(action string, now time.Time) bool {
+	if a.Limits.AnonymousMail.Allow(anonymousMailKey, now) {
+		return true
+	}
+	a.Log.Error("anonymous email budget spent", "action", action)
+	return false
 }
 
 // NewApp builds an App from a validated configuration. It panics if the
@@ -102,6 +132,7 @@ func NewApp(cfg config.Config, log *slog.Logger, store domain.Store) *App {
 			PasswordCheck:     auth.NewLimiter(30, time.Minute),
 			PasswordFailures:  auth.NewLimiter(5, 15*time.Minute),
 			Requests:          auth.NewLimiter(10, time.Hour),
+			AnonymousMail:     auth.NewLimiter(anonymousMailBudget, anonymousMailWindow),
 		},
 	}
 }

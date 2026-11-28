@@ -98,7 +98,7 @@ func (a *App) confirmResend(c *gin.Context) {
 		c.String(http.StatusBadRequest, "requisição inválida")
 		return
 	}
-	if !allowed {
+	if !allowed || !a.chargeAnonymousMail("resend", now) {
 		a.confirmRender(c, http.StatusTooManyRequests, form, confirmView{State: confirmStateResend, Message: msgTooMany})
 		return
 	}
