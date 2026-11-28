@@ -408,6 +408,13 @@ type Outbox interface {
 	// *retryAt; with nil retryAt it sets GaveUp and the message is never claimed
 	// again. An unknown ID is ErrNotFound.
 	MarkFailed(ctx context.Context, id string, lastError string, retryAt *time.Time) error
+
+	// DeleteFinishedBefore deletes the messages that are finished and older than
+	// cutoff, and returns how many it deleted. A message is finished when it was
+	// sent or given up. A sent message is as old as its SentAt; a message given up
+	// is as old as its CreatedAt (the documents keep no time of the last attempt).
+	// A message that is not finished is never deleted, whatever its age or lease.
+	DeleteFinishedBefore(ctx context.Context, cutoff time.Time) (int, error)
 }
 
 // Repos bundles the repositories of one store, or of one transaction.

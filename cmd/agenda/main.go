@@ -255,6 +255,9 @@ func serve(ctx context.Context, getenv func(string) string, stdout, stderr io.Wr
 // variable so a test can shorten it.
 var cleanupInterval = time.Hour
 
+// outboxRetention is how long the cleanup keeps a sent or given-up email (BDR-006).
+const outboxRetention = 30 * 24 * time.Hour
+
 // dailyInterval is how often serve sends password expiry reminders; a variable
 // so a test can shorten it.
 var dailyInterval = 24 * time.Hour

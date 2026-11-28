@@ -237,5 +237,83 @@ func RunOutbox(t *testing.T, newStore NewStore) {
 				isErr(t, fmt.Sprintf("MarkFailed(%q) without retry", id), e.r.Outbox.MarkFailed(e.ctx, id, "boom", nil), domain.ErrNotFound)
 			}
 		}},
+		{"DeleteFinishedBefore deletes the sent messages older than the cutoff and keeps the newer ones", func(t *testing.T, e env) {
+			cutoff := at(24 * time.Hour)
+			old, edge, recent := e.message("old@example.com"), e.message("edge@example.com"), e.message("new@example.com")
+			noErr(t, "MarkSent old", e.r.Outbox.MarkSent(e.ctx, old.ID, cutoff.Add(-time.Millisecond)))
+			noErr(t, "MarkSent edge", e.r.Outbox.MarkSent(e.ctx, edge.ID, cutoff))
+			noErr(t, "MarkSent new", e.r.Outbox.MarkSent(e.ctx, recent.ID, cutoff.Add(time.Hour)))
+
+			n, err := e.r.Outbox.DeleteFinishedBefore(e.ctx, cutoff)
+			noErr(t, "DeleteFinishedBefore", err)
+			if n != 1 {
+				t.Errorf("DeleteFinishedBefore = %d, want 1", n)
+			}
+			// The messages that are left are sent, so MarkSent finds them and not the deleted one.
+			isErr(t, "MarkSent of the deleted message", e.r.Outbox.MarkSent(e.ctx, old.ID, cutoff), domain.ErrNotFound)
+			noErr(t, "MarkSent of the edge message", e.r.Outbox.MarkSent(e.ctx, edge.ID, cutoff))
+			noErr(t, "MarkSent of the new message", e.r.Outbox.MarkSent(e.ctx, recent.ID, cutoff))
+		}},
+		{"DeleteFinishedBefore deletes the messages given up before the cutoff", func(t *testing.T, e env) {
+			cutoff := at(24 * time.Hour)
+			old := e.message("old@example.com", func(m *domain.OutboxMessage) { m.CreatedAt = cutoff.Add(-time.Hour) })
+			recent := e.message("new@example.com", func(m *domain.OutboxMessage) { m.CreatedAt = cutoff.Add(time.Hour) })
+			noErr(t, "MarkFailed old", e.r.Outbox.MarkFailed(e.ctx, old.ID, "refused", nil))
+			noErr(t, "MarkFailed new", e.r.Outbox.MarkFailed(e.ctx, recent.ID, "refused", nil))
+
+			n, err := e.r.Outbox.DeleteFinishedBefore(e.ctx, cutoff)
+			noErr(t, "DeleteFinishedBefore", err)
+			if n != 1 {
+				t.Errorf("DeleteFinishedBefore = %d, want 1", n)
+			}
+			isErr(t, "MarkFailed of the deleted message", e.r.Outbox.MarkFailed(e.ctx, old.ID, "x", nil), domain.ErrNotFound)
+			noErr(t, "MarkFailed of the recent message", e.r.Outbox.MarkFailed(e.ctx, recent.ID, "x", nil))
+		}},
+		{"DeleteFinishedBefore never deletes a message that is pending, retrying or leased", func(t *testing.T, e env) {
+			old := func(m *domain.OutboxMessage) {
+				m.CreatedAt = at(-1000 * time.Hour)
+				m.NextAttemptAt = at(-1000 * time.Hour)
+			}
+			pending := e.message("pending@example.com", old)
+			retrying := e.message("retrying@example.com", old)
+			retry := at(-999 * time.Hour)
+			noErr(t, "MarkFailed with retry", e.r.Outbox.MarkFailed(e.ctx, retrying.ID, "timeout", &retry))
+			leased := e.message("leased@example.com", old, due(-time.Minute))
+			wantIDs(t, "Claim", e.claim(base, leaseFor, 1), pending)
+			wantIDs(t, "Claim the second", e.claim(base, leaseFor, 1), retrying)
+			wantIDs(t, "Claim the third", e.claim(base, leaseFor, 1), leased)
+
+			n, err := e.r.Outbox.DeleteFinishedBefore(e.ctx, at(1000*time.Hour))
+			noErr(t, "DeleteFinishedBefore", err)
+			if n != 0 {
+				t.Errorf("DeleteFinishedBefore = %d, want 0", n)
+			}
+			// Once the leases run out the three are still there to be claimed.
+			got := e.claim(at(time.Hour), leaseFor, 10)
+			if len(got) != 3 {
+				t.Errorf("Claim returned %d messages, want the 3 that were kept", len(got))
+			}
+		}},
+		{"DeleteFinishedBefore returns the number it deleted", func(t *testing.T, e env) {
+			cutoff := at(24 * time.Hour)
+			for i := range 3 {
+				m := e.message(fmt.Sprintf("sent%d@example.com", i))
+				noErr(t, "MarkSent", e.r.Outbox.MarkSent(e.ctx, m.ID, at(time.Duration(i)*time.Hour)))
+			}
+			for i := range 2 {
+				m := e.message(fmt.Sprintf("gaveup%d@example.com", i))
+				noErr(t, "MarkFailed", e.r.Outbox.MarkFailed(e.ctx, m.ID, "refused", nil))
+			}
+			n, err := e.r.Outbox.DeleteFinishedBefore(e.ctx, cutoff)
+			noErr(t, "DeleteFinishedBefore", err)
+			if n != 5 {
+				t.Errorf("DeleteFinishedBefore = %d, want 5", n)
+			}
+			n, err = e.r.Outbox.DeleteFinishedBefore(e.ctx, cutoff)
+			noErr(t, "DeleteFinishedBefore again", err)
+			if n != 0 {
+				t.Errorf("DeleteFinishedBefore the second time = %d, want 0", n)
+			}
+		}},
 	})
 }

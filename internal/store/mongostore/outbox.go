@@ -97,6 +97,11 @@ func (r outbox) MarkFailed(ctx context.Context, id string, lastError string, ret
 	})
 }
 
+// DeleteFinishedBefore is a stub.
+func (r outbox) DeleteFinishedBefore(ctx context.Context, cutoff time.Time) (int, error) {
+	return 0, nil
+}
+
 // update applies update to one message; an ID that names none is ErrNotFound.
 func (r outbox) update(ctx context.Context, id, op string, update bson.M) error {
 	oid, err := parseID(id)
