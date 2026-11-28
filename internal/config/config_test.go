@@ -310,6 +310,10 @@ func TestLoadTrustedProxyCIDRs(t *testing.T) {
 		{"dev IPv6 /0", withMongo("APP_ENV", "dev", "TRUSTED_PROXY_CIDRS", "::/0"), "TRUSTED_PROXY_CIDRS"},
 		{"/0 among valid entries", withMongo("TRUSTED_PROXY_CIDRS", "10.0.0.0/8, 0.0.0.0/0"), "TRUSTED_PROXY_CIDRS"},
 		{"/0 of a non-zero address", withMongo("TRUSTED_PROXY_CIDRS", "10.0.0.0/0"), "TRUSTED_PROXY_CIDRS"},
+		// Gin reads an IPv4-mapped prefix of up to 96 bits as every IPv4 address.
+		{"IPv4-mapped /96", withMongo("TRUSTED_PROXY_CIDRS", "::ffff:0.0.0.0/96"), "TRUSTED_PROXY_CIDRS"},
+		{"IPv4-mapped /90", withMongo("TRUSTED_PROXY_CIDRS", "::ffff:0.0.0.0/90"), "TRUSTED_PROXY_CIDRS"},
+		{"IPv4-mapped /104 is a real range", withMongo("TRUSTED_PROXY_CIDRS", "::ffff:10.0.0.0/104"), ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
