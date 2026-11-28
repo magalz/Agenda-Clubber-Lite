@@ -383,9 +383,11 @@ func seedRecords(ctx context.Context, r domain.Repos, p seedPlan) (seedResult, e
 // password and changes to the current one a day later.
 func (p seedPlan) createUser(ctx context.Context, r domain.Repos, a devAccount, adminID string) (domain.User, error) {
 	at := p.now.Add(-a.age)
+	accepted := p.now
 	u := domain.User{
 		Name: a.name, Email: devEmail(a.local), Phone: a.phone, PasswordHash: p.hash, PasswordChangedAt: at,
 		Status: a.status, IsAdmin: a.admin, CreatedAt: at, UpdatedAt: at,
+		TermsAcceptedAt: &accepted, TermsVersion: domain.CurrentTermsVersion,
 	}
 	if a.rotated {
 		u.PasswordHash = p.previousHash
