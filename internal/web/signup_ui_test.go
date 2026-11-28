@@ -391,3 +391,102 @@ func TestPasswordFieldsOptionalKeys(t *testing.T) {
 		}
 	})
 }
+
+// The sign-up page holds both legal documents in full, in a scroll region, and the acceptance box comes
+// after them. The termsAccept component (app.js) unlocks the box once the region is read to its end;
+// the server HTML never disables it, so the form works without JavaScript.
+func TestSignupPageHoldsBothDocumentsBeforeTheAcceptance(t *testing.T) {
+	body := signupUIBody(t)
+	main := body[strings.Index(body, `<main`):strings.Index(body, `</main>`)]
+
+	// A distinctive sentence of each document (no quote or apostrophe, which html/template escapes).
+	const termsSentence = "fica escolhido o foro da comarca de Fortaleza, no Ceará."
+	const privacySentence = "O único cookie da Agenda Clubber é o que mantém você conectado."
+	for _, s := range []string{termsSentence, privacySentence} {
+		if got := strings.Count(main, s); got != 1 {
+			t.Errorf("the page holds %q %d times, want 1", s, got)
+		}
+	}
+
+	region := strings.Index(main, `role="region"`)
+	termsTitle := strings.Index(main, `<h2 class="legal__doc">Termos de Uso</h2>`)
+	terms := strings.Index(main, termsSentence)
+	privacyTitle := strings.Index(main, `<h2 class="legal__doc">Aviso de Privacidade</h2>`)
+	privacy := strings.Index(main, privacySentence)
+	box := strings.Index(main, `name="aceite"`)
+	submit := strings.Index(main, `type="submit"`)
+	order := []struct {
+		what string
+		at   int
+	}{{"region", region}, {"Termos de Uso title", termsTitle}, {"Termos de Uso text", terms},
+		{"Aviso de Privacidade title", privacyTitle}, {"Aviso de Privacidade text", privacy},
+		{"acceptance box", box}, {"submit button", submit}}
+	for i, o := range order {
+		if o.at < 0 {
+			t.Fatalf("the page has no %s", o.what)
+		}
+		if i > 0 && o.at <= order[i-1].at {
+			t.Errorf("%s must come after %s in the document", o.what, order[i-1].what)
+		}
+	}
+
+	wantAll(t, "scroll region", main,
+		`tabindex="0" role="region" aria-label="Termos de Uso e Aviso de Privacidade"`,
+		`x-data="termsAccept"`)
+}
+
+func TestSignupAcceptanceBoxIsEnabledInTheServerHTML(t *testing.T) {
+	main := signupUIBody(t)
+	box := regexp.MustCompile(`<input[^>]*name="aceite"[^>]*>`).FindString(main)
+	if box == "" {
+		t.Fatal("the page has no acceptance checkbox")
+	}
+	if regexp.MustCompile(`\sdisabled[\s=>]`).MatchString(box) {
+		t.Errorf("the server must not disable the box (the form works without JavaScript): %s", box)
+	}
+	wantAll(t, "acceptance box", box, ` required`, `value="1"`, `aria-describedby="aceite-hint`, `:disabled="locked"`)
+	if strings.Contains(box, " checked") {
+		t.Errorf("a fresh form must not come back with the box checked: %s", box)
+	}
+	hint := regexp.MustCompile(`(?s)<p[^>]*id="aceite-hint"[^>]*>(.*?)</p>`).FindStringSubmatch(main)
+	if hint == nil {
+		t.Fatal("the page has no hint with id aceite-hint")
+	}
+	if !strings.Contains(hint[1], "role o texto até o fim para liberar a caixa") {
+		t.Errorf("hint = %q", hint[1])
+	}
+	if !strings.Contains(hint[0], ` hidden`) || !strings.Contains(hint[0], `:hidden="unlocked"`) {
+		t.Errorf("the hint is hidden in the server HTML (it makes no sense without the script) and shown by the component: %s", hint[0])
+	}
+	wantAll(t, "label", main,
+		`tenho 18 anos ou mais e li e aceito os <a href="/termos" target="_blank" rel="noopener noreferrer">Termos de Uso</a> e o <a href="/privacidade" target="_blank" rel="noopener noreferrer">Aviso de Privacidade</a>`)
+}
+
+func TestSignupAcceptanceErrorComesAfterTheBox(t *testing.T) {
+	rec := post(signupApp(t, stubStore{}).Router(), "/cadastro", "name=Ana")
+	body := rec.Body.String()
+	box := strings.Index(body, `name="aceite"`)
+	errAt := strings.Index(body, `id="erro-aceite"`)
+	if box < 0 || errAt < box {
+		t.Errorf("the aceite field error (at %d) must come after the box (at %d)", errAt, box)
+	}
+	if got := regexp.MustCompile(`<input[^>]*name="aceite"[^>]*>`).FindString(body); strings.Contains(got, " checked") {
+		t.Errorf("a form that comes back with errors shows the box unchecked: %s", got)
+	}
+}
+
+func TestTermsAcceptComponent(t *testing.T) {
+	js := signupUIAppJS(t)
+	comp := regexp.MustCompile(`(?s)Alpine\.data\('termsAccept'.*?\n    \}\);`).FindString(js)
+	if comp == "" {
+		t.Fatal("app.js has no termsAccept component (Alpine.data('termsAccept', ...) closed at 4 spaces)")
+	}
+	for _, want := range []string{"locked", "unlocked", "check()", "this.$root"} {
+		if !strings.Contains(comp, want) {
+			t.Errorf("termsAccept does not mention %q", want)
+		}
+	}
+	if strings.Contains(comp, ".style.") || strings.Contains(comp, "setAttribute('style'") {
+		t.Errorf("termsAccept changes state through inline styles; use properties or classes")
+	}
+}
