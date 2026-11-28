@@ -386,7 +386,7 @@ func TestConfirmEmailChangeSwapsTheEmailAndKeepsSessions(t *testing.T) {
 	if !got.UpdatedAt.Truncate(time.Millisecond).Equal(profileConfirmAt) {
 		t.Errorf("UpdatedAt = %v, want %v", got.UpdatedAt, profileConfirmAt)
 	}
-	if logged, err := Login(ctx, s, profileNewEmail, loginPassword, profileConfirmAt); err != nil || logged.ID != u.ID {
+	if logged, err := Login(ctx, s, profileNewEmail, loginPassword); err != nil || logged.ID != u.ID {
 		t.Errorf("login with the new email = %+v, %v; want the same account", logged, err)
 	}
 	if _, err := s.Repos().Users.ByEmail(ctx, loginEmail); !errors.Is(err, domain.ErrNotFound) {

@@ -122,11 +122,11 @@ func TestChangePasswordSetsThePasswordAndEndsTheOtherSessions(t *testing.T) {
 	if !passwordAlive(t, s, theirs) {
 		t.Error("someone else's session ended")
 	}
-	if _, err := Login(ctx, s, resetEmail, resetNewPassword, passwordAt); err != nil {
+	if _, err := Login(ctx, s, resetEmail, resetNewPassword); err != nil {
 		t.Errorf("login with the new password: %v", err)
 	}
 	// Last, because a failed login counts against the account.
-	_, err := Login(ctx, s, resetEmail, loginPassword, passwordAt)
+	_, err := Login(ctx, s, resetEmail, loginPassword)
 	loginIs(t, "login with the old password", err, ErrLoginFailed)
 }
 
@@ -417,7 +417,7 @@ func TestCheckPasswordHistory(t *testing.T) {
 		{"over max length", loginPassword, strings.Repeat("a", auth.MaxLength+1), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := CheckPasswordHistory(t.Context(), s, u.ID, tc.current, tc.password, passwordAt)
+			got, err := CheckPasswordHistory(t.Context(), s, u.ID, tc.current, tc.password)
 			if err != nil || got != tc.want {
 				t.Errorf("CheckPasswordHistory = %v, %v; want %v, nil", got, err, tc.want)
 			}
@@ -439,7 +439,7 @@ func TestCheckPasswordHistorySkipsStoreAndArgon2OnEmptyOrOverlong(t *testing.T) 
 		{"over max length", loginPassword, strings.Repeat("a", auth.MaxLength+1)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ok, err := CheckPasswordHistory(ctx, s, broken.ID, tc.current, tc.password, passwordAt)
+			ok, err := CheckPasswordHistory(ctx, s, broken.ID, tc.current, tc.password)
 			if err != nil || ok {
 				t.Errorf("CheckPasswordHistory = %v, %v; want false, nil", ok, err)
 			}
@@ -458,7 +458,7 @@ func TestCheckPasswordHistoryNeverTouchesTheAccount(t *testing.T) {
 	u := resetUser(t, s)
 
 	for i := 1; i <= 8; i++ {
-		ok, err := CheckPasswordHistory(ctx, s, u.ID, loginWrong, resetNewPassword, passwordAt)
+		ok, err := CheckPasswordHistory(ctx, s, u.ID, loginWrong, resetNewPassword)
 		if err != nil || ok {
 			t.Fatalf("attempt %d: CheckPasswordHistory = %v, %v; want false, nil", i, ok, err)
 		}
@@ -466,7 +466,7 @@ func TestCheckPasswordHistoryNeverTouchesTheAccount(t *testing.T) {
 	if got := loginReload(t, s, u.ID); got.FailedLogins != 0 || got.LockedUntil != nil {
 		t.Errorf("FailedLogins = %d, LockedUntil = %v; want 0, nil", got.FailedLogins, got.LockedUntil)
 	}
-	ok, err := CheckPasswordHistory(ctx, s, u.ID, loginPassword, resetNewPassword, passwordAt)
+	ok, err := CheckPasswordHistory(ctx, s, u.ID, loginPassword, resetNewPassword)
 	if err != nil || !ok {
 		t.Errorf("valid current: CheckPasswordHistory = %v, %v; want true, nil", ok, err)
 	}
@@ -481,13 +481,13 @@ func TestCheckPasswordHistoryErrorsOnUnreadableUnknownOrInactive(t *testing.T) {
 		u.Status = domain.UserStatusDisabled
 	})
 
-	if ok, err := CheckPasswordHistory(ctx, s, broken.ID, loginPassword, resetNewPassword, passwordAt); err == nil || ok {
+	if ok, err := CheckPasswordHistory(ctx, s, broken.ID, loginPassword, resetNewPassword); err == nil || ok {
 		t.Errorf("unreadable hash: CheckPasswordHistory = %v, %v; want false and an error", ok, err)
 	}
-	if ok, err := CheckPasswordHistory(ctx, s, "000000000000000000000000", loginPassword, resetNewPassword, passwordAt); err == nil || ok {
+	if ok, err := CheckPasswordHistory(ctx, s, "000000000000000000000000", loginPassword, resetNewPassword); err == nil || ok {
 		t.Errorf("unknown account: CheckPasswordHistory = %v, %v; want false and an error", ok, err)
 	}
-	if ok, err := CheckPasswordHistory(ctx, s, disabled.ID, loginPassword, resetNewPassword, passwordAt); err == nil || ok {
+	if ok, err := CheckPasswordHistory(ctx, s, disabled.ID, loginPassword, resetNewPassword); err == nil || ok {
 		t.Errorf("inactive account: CheckPasswordHistory = %v, %v; want false and an error", ok, err)
 	}
 }
