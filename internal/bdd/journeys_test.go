@@ -112,6 +112,7 @@ func TestJourneySignupConfirmApproveLogin(t *testing.T) {
 					"password_confirm": {testPassword},
 					"collective_kind":  {string(domain.CollectiveKindColetivo)},
 					"collective_name":  {"Coletivo Aurora"},
+					"aceite":           {"1"},
 					"role":             {string(domain.RoleOwner)},
 				})
 				if resp.Status != http.StatusSeeOther || resp.Location != "/cadastro/enviado" {

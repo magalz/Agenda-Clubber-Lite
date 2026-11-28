@@ -141,6 +141,8 @@ func newAdmin(name, email, phone, password string, now time.Time) (domain.User, 
 		Status:            domain.UserStatusActive,
 		IsAdmin:           true,
 		EmailVerifiedAt:   &now,
+		TermsAcceptedAt:   &now,
+		TermsVersion:      domain.CurrentTermsVersion,
 		CreatedAt:         now,
 		UpdatedAt:         now,
 	}, nil

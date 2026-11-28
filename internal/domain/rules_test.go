@@ -122,6 +122,13 @@ func TestUserValidate(t *testing.T) {
 
 		c("missing password hash", func(u *User) { u.PasswordHash = "" }, "password_hash"),
 
+		c("terms accepted with a version", func(u *User) { u.TermsAcceptedAt, u.TermsVersion = &t0, CurrentTermsVersion }),
+		c("terms date without a version", func(u *User) { u.TermsAcceptedAt = &t0 }, "terms_version"),
+		c("terms version without a date", func(u *User) { u.TermsVersion = CurrentTermsVersion }, "terms_accepted_at"),
+		c("terms version of 20 characters", func(u *User) { u.TermsAcceptedAt, u.TermsVersion = &t0, rep("x", 20) }),
+		c("terms version of 21 characters", func(u *User) { u.TermsAcceptedAt, u.TermsVersion = &t0, rep("x", 21) }, "terms_version"),
+		c("terms version with a control character", func(u *User) { u.TermsAcceptedAt, u.TermsVersion = &t0, "2026\n12" }, "terms_version"),
+
 		c("every failing field is reported", func(u *User) {
 			u.Name, u.Email, u.Phone, u.Status, u.PasswordHash = "", "x", "1", "?", ""
 		}, "name", "email", "phone", "status", "password_hash"),

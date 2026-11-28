@@ -233,6 +233,14 @@ const (
 	EventDescriptionMax                = 4000
 )
 
+// CurrentTermsVersion is the version of the Terms of Use and the Privacy Notice
+// a person accepts at sign-up: the publication date of the documents. Change
+// it whenever the text of either one changes.
+const CurrentTermsVersion = "2026-12-01"
+
+// TermsVersionMax is the longest stored TermsVersion.
+const TermsVersionMax = 20
+
 // Errors a backend returns and callers match with errors.Is.
 var (
 	ErrNotFound      = errors.New("domain: not found")
@@ -254,13 +262,19 @@ type User struct {
 	// PasswordRemindedAt is when the last password-expiry reminder was sent; nil
 	// means never, and ChangePassword resets it.
 	PasswordRemindedAt *time.Time
-	Status             UserStatus
-	IsAdmin            bool
-	EmailVerifiedAt    *time.Time
-	ApprovedAt         *time.Time
-	ApprovedBy         string
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	// TermsAcceptedAt and TermsVersion record the acceptance of the Terms of Use
+	// and the Privacy Notice at sign-up: when (UTC) and which version (the
+	// publication date of the documents, see CurrentTermsVersion). Both are set
+	// or both empty; accounts created before the acceptance existed have none.
+	TermsAcceptedAt *time.Time
+	TermsVersion    string
+	Status          UserStatus
+	IsAdmin         bool
+	EmailVerifiedAt *time.Time
+	ApprovedAt      *time.Time
+	ApprovedBy      string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // Collective is a party collective or a production company.

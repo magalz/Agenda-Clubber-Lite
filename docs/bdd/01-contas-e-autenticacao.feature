@@ -127,7 +127,7 @@ Funcionalidade: Ciclo de Vida de Contas e Política de Autenticação
   Cenário: Bloqueio por conexão após 5 senhas incorretas em 15 minutos, sem bloquear a conta
     Dado que uma conexão (IPv4 ou prefixo /64 do IPv6) ainda não errou nenhuma senha
     Quando ocorrem 5 senhas incorretas dessa conexão em "POST /entrar" e "POST /senha/trocar", em qualquer conta
-    Então a conexão é bloqueada por 15 minutos contados da primeira falha, e "FailedLogins" e "LockedUntil" da conta nunca mudam
+    Então a conexão é bloqueada por 15 minutos contados da primeira falha, e a conta nunca é bloqueada
     E durante o bloqueio "/entrar" responde 401 com a mensagem genérica sem Argon2, mesmo com a senha correta, "/senha/trocar" responde 429 antes do Argon2 e "/senha/verificar" responde "pending" sem consultar a conta
     E outra conexão entra normalmente na mesma conta, e um login bem-sucedido não zera a contagem
     Mas "POST /senha/verificar", erros de campo e senha atual vazia nunca contam como senha incorreta
@@ -166,3 +166,13 @@ Funcionalidade: Ciclo de Vida de Contas e Política de Autenticação
     Quando cola "+55 85 98888-7777" no telefone, digita uma senha forte e busca "Alf" no seletor de coletivo
     Então "phoneMask" formata "(85) 98888-7777", "passwordFields" marca todos os 7 critérios com ".is-ok" e texto ".sr-only"
     E "collectivePicker" exibe sugestões via "/coletivos/sugestoes" permitindo escolher coletivo existente ou travar papel em Administrador para nome inédito
+
+  @BDD-01-19 @BDR-002 @coberto @esperado @seguranca
+  Cenário: Cadastro recusado sem o aceite dos Termos de Uso e do Aviso de Privacidade, e aceite registrado quando marcado
+    Dado que um visitante preenche o cadastro em "/cadastro" com dados válidos sem marcar a caixa "aceite"
+    Quando o visitante envia "POST /cadastro"
+    Então o servidor responde 422 com o erro "marque a caixa para aceitar os Termos de Uso e o Aviso de Privacidade" no campo "aceite", a caixa volta desmarcada e nada é gravado
+    E o orçamento por e-mail e o orçamento de e-mails anônimos não são debitados
+    Quando o visitante marca a caixa e envia "POST /cadastro" com dados válidos
+    Então a conta nasce com "TermsAcceptedAt" igual ao momento do cadastro e "TermsVersion" "2026-12-01"
+    E um e-mail já cadastrado recebe a mesma resposta e não tem o aceite alterado

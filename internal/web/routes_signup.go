@@ -101,12 +101,13 @@ func (a *App) emailForm(c *gin.Context, ipLim, emailLim *auth.Limiter, prefix st
 	return form, allowed, nil
 }
 
-// signupKept is the form without its passwords: a password is never written
-// back into a page.
+// signupKept is the form without its passwords and the terms box: a password is
+// never written back into a page, and the acceptance is asked for again.
 func signupKept(form url.Values) url.Values {
 	kept := maps.Clone(form)
 	delete(kept, "password")
 	delete(kept, "password_confirm")
+	delete(kept, "aceite")
 	return kept
 }
 
@@ -143,6 +144,7 @@ func (a *App) signupSubmit(c *gin.Context) {
 		CollectiveID:    form.Get("collective_id"),
 		CollectiveName:  form.Get("collective_name"),
 		Role:            domain.Role(form.Get("role")),
+		AcceptTerms:     form.Get("aceite") == "1",
 	}
 	var fieldErrs domain.FieldErrors
 	if err := accounts.ValidateSignup(in); err != nil {

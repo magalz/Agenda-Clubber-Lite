@@ -61,6 +61,7 @@ func signupValues(mod ...func(url.Values)) url.Values {
 		"collective_id":    {""},
 		"collective_name":  {"Coletivo Novo Teste"},
 		"role":             {"owner"},
+		"aceite":           {"1"},
 	}
 	for _, m := range mod {
 		m(v)
@@ -301,6 +302,21 @@ func TestSignupFormPage(t *testing.T) {
 	if tag := signupInput(t, body, "phone_whatsapp", "1"); !strings.Contains(tag, `type="checkbox"`) {
 		t.Errorf("phone_whatsapp = %s, want a checkbox", tag)
 	}
+	if tag := signupInput(t, body, "aceite", "1"); !strings.Contains(tag, `type="checkbox"`) || !strings.Contains(tag, " required") || strings.Contains(tag, " checked") {
+		t.Errorf("aceite = %s, want a required checkbox, unchecked", tag)
+	}
+	if !strings.Contains(body, "tenho 18 anos ou mais e li e aceito os ") {
+		t.Errorf("missing the terms label text")
+	}
+	// The two links open in another tab, once each: the old hint line is gone.
+	for _, link := range []string{`<a href="/termos" target="_blank" rel="noopener noreferrer">Termos de Uso</a>`, `<a href="/privacidade" target="_blank" rel="noopener noreferrer">Aviso de Privacidade</a>`} {
+		if n := strings.Count(body, link); n != 1 {
+			t.Errorf("%q appears %d times, want 1", link, n)
+		}
+	}
+	if strings.Contains(body, "antes de criar a conta, leia") {
+		t.Errorf("the old terms hint is still on the page")
+	}
 	if tag := signupInput(t, body, "phone", ""); !strings.Contains(tag, `inputmode="tel"`) || !strings.Contains(tag, `autocomplete="tel"`) {
 		t.Errorf("phone input = %s, want inputmode and autocomplete tel", tag)
 	}
@@ -393,6 +409,9 @@ func TestSignupCreatesAnAccount(t *testing.T) {
 	}
 	if u.Status != domain.UserStatusPendingEmail || u.Name != "Ana Souza" || u.Phone != "81987654321" {
 		t.Errorf("user = %+v, want a pending_email Ana Souza with the digits of the phone", u)
+	}
+	if u.TermsAcceptedAt == nil || !u.TermsAcceptedAt.Equal(webTestNow.Truncate(time.Millisecond)) || u.TermsVersion != domain.CurrentTermsVersion {
+		t.Errorf("terms = %v %q, want %v %q", u.TermsAcceptedAt, u.TermsVersion, webTestNow, domain.CurrentTermsVersion)
 	}
 	msgs, err := store.Repos().Outbox.Claim(context.Background(), webTestNow, time.Minute, 10)
 	if err != nil {
@@ -840,6 +859,43 @@ func TestSignupInvalidPostsDoNotSpendEmailBudget(t *testing.T) {
 	}), "198.51.100.60")
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/cadastro/enviado" {
 		t.Fatalf("valid post after 5 invalid posts: status = %d, Location = %q, want 303 /cadastro/enviado", rec.Code, rec.Header().Get("Location"))
+	}
+}
+
+// A form without the acceptance is a validation error: 422 with the message
+// next to the box, the box unchecked on the way back, nothing stored, and none
+// of the email limiters or the anonymous-mail budget charged.
+func TestSignupWithoutTermsIs422AndChargesNothing(t *testing.T) {
+	app, store := signupStoreApp(t)
+	r := app.Router()
+
+	for i := 1; i <= 6; i++ {
+		rec := signupPost(r, signupValues(func(v url.Values) {
+			v.Del("aceite")
+			v.Set("email", "vitima@example.com")
+		}), fmt.Sprintf("198.51.100.%d", 70+i))
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("post %d without the acceptance: status = %d, want 422", i, rec.Code)
+		}
+		body := rec.Body.String()
+		for _, want := range []string{`id="erro-aceite"`, "marque a caixa para aceitar os Termos de Uso e o Aviso de Privacidade"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("post %d: missing %q", i, want)
+			}
+		}
+		if tag := signupInput(t, body, "aceite", "1"); strings.Contains(tag, " checked") || !strings.Contains(tag, `aria-invalid="true"`) {
+			t.Errorf("post %d: aceite = %s, want it unchecked and invalid", i, tag)
+		}
+	}
+	if _, err := store.Repos().Users.ByEmail(context.Background(), "vitima@example.com"); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("user stored without the acceptance: err %v", err)
+	}
+
+	// Only a form that passes validation reaches the email limiters, so the
+	// address still has its whole budget and the anonymous-mail budget is intact.
+	rec := signupPost(r, signupValues(func(v url.Values) { v.Set("email", "vitima@example.com") }), "198.51.100.90")
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/cadastro/enviado" {
+		t.Fatalf("valid post after 6 refused ones: status = %d, Location = %q, want 303 /cadastro/enviado", rec.Code, rec.Header().Get("Location"))
 	}
 }
 

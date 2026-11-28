@@ -6,8 +6,8 @@
 
 | Métrica | Quantidade |
 | :--- | :---: |
-| Total de cenários | **74** |
-| `@coberto` (automatizado em Go) | **54** |
+| Total de cenários | **75** |
+| `@coberto` (automatizado em Go) | **55** |
 | `@pendente` (backlog BDD ponta a ponta) | **12** |
 | `@browser` (UAT interativo no navegador) | **8** |
 
@@ -33,6 +33,7 @@
 | `@BDD-01-16` | [01-contas-e-autenticacao.feature](./01-contas-e-autenticacao.feature) | Aviso no banner e lembrete único por e-mail nos últimos 7 dias antes da expiração da senha | `@BDR-002` | `@UAT-S4-07` | `pendente` | Alvo: jornada E2E em `internal/bdd/` (coberto em `internal/accounts/password_test.go` e `internal/web/banner_test.go`) |
 | `@BDD-01-17` | [01-contas-e-autenticacao.feature](./01-contas-e-autenticacao.feature) | Recuperação de senha com link de 1 hora preserva token em erro de campo e encerra todas as sessões | `@BDR-002` | `@UAT-S4-01`, `@UAT-S4-02` | `coberto` | `internal/accounts/reset_test.go` (`TestResetLinkLivesForOneHour`, `TestResetPasswordFieldErrorsLeaveTheLinkUsable`, `TestResetPasswordEndsEverySessionOfThePerson`), `internal/web/routes_reset_test.go` (`TestResetGetDoesNotConsumeTheToken`, `TestResetPostChangesThePasswordAndEndsEverySession`) |
 | `@BDD-01-18` | [01-contas-e-autenticacao.feature](./01-contas-e-autenticacao.feature) | Widgets interativos de telefone, checklist de senha e seletor de coletivo no cadastro | `@BDR-002` | `@UAT-S1-01`, `@UAT-S1-02`, `@UAT-S1-04` | `browser` | Browser UAT (`phoneMask`, `passwordFields`, `collectivePicker`) |
+| `@BDD-01-19` | [01-contas-e-autenticacao.feature](./01-contas-e-autenticacao.feature) | Cadastro recusado sem o aceite dos Termos de Uso e do Aviso de Privacidade, e aceite registrado quando marcado | `@BDR-002` | — | `coberto` | `internal/accounts/signup_test.go` (`TestSignupRequiresTerms`, `TestSignupNewCollectiveAsOwner`, `TestSignupExistingEmail`), `internal/web/routes_signup_test.go` (`TestSignupWithoutTermsIs422AndChargesNothing`, `TestSignupCreatesAnAccount`, `TestSignupFormPage`) |
 | `@BDD-02-01` | [02-perfil-e-troca-email.feature](./02-perfil-e-troca-email.feature) | Atualização de nome, telefone e WhatsApp no perfil sem perder sessão nem gerar auditoria | `@BDR-003` | `@UAT-S5-01` | `coberto` | `internal/accounts/profile_test.go` (`TestUpdateProfileValidatesAndSaves`), `internal/web/routes_profile_test.go` (`TestProfileSaveUpdatesTheAccountAndRedirects`) |
 | `@BDD-02-02` | [02-perfil-e-troca-email.feature](./02-perfil-e-troca-email.feature) | Rejeição de caractere Unicode Cf, telefone inválido e pedido do próprio e-mail atual | `@BDR-003` | `@UAT-S5-02` | `coberto` | `internal/accounts/profile_test.go` (`TestUpdateProfileRefusesControlCharactersInName`, `TestRequestEmailChangeRefusesOwnAddress`), `internal/web/routes_profile_test.go` (`TestProfileSaveRefusesBadFieldsAndKeepsThem`, `TestProfileEmailChangeRefusesTheCurrentAddress`) |
 | `@BDD-02-03` | [02-perfil-e-troca-email.feature](./02-perfil-e-troca-email.feature) | Troca para e-mail ocupado por outra conta preserva anti-enumeração | `@BDR-003` | `@UAT-S5-03` | `coberto` | `internal/accounts/profile_test.go` (`TestRequestEmailChangeOccupiedAddressNotifiesOnlyItsOwner`), `internal/web/routes_profile_test.go` (`TestProfilePagesShowNoOtherAddress`) |
