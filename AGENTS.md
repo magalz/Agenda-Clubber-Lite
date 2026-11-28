@@ -37,6 +37,8 @@ internal/catalog/      music styles and IBGE states/cities from CircuitoNE (embe
 internal/events/       the event flows as service functions (input parsing, writes, reads, the month grid); imports only internal/domain and internal/catalog
 internal/mail/         SMTP sender, outbox worker, email templates
 internal/web/          App (dependencies), router, middleware, render, handlers
+internal/bdd/          test harness for docs/bdd/*.feature (Gherkin syntax, `@BDR-00N` links, INDEX.md parity); never imported by production code
+internal/browsertest/  headless-Chrome tests (chromedp), behind the `browser` build tag
 web/embed.go           package web: go:embed of static/ and templates/
 web/templates/         layouts/, partials/, pages/
 web/static/            css/, js/ (app.js + vendor/), fonts/, favicon.svg
@@ -49,13 +51,13 @@ Dependency rule: for data access, business code (accounts, approvals, events, `i
 
 | Var | Default | Notes |
 |---|---|---|
-| `APP_ENV` | `prod` | `dev` enables dev-only routes/commands and relaxes nothing security-related except the `Secure` cookie requirement on plain http localhost |
+| `APP_ENV` | `prod` | the session cookie is `Secure` in both. `dev` switches to the text log handler and Gin debug mode, allows `MAIL_DROP_DIR`, does not require `SMTP_HOST`/`SMTP_USERNAME`, allows `seed-dev`; `prod` uses JSON logs and Gin release mode |
 | `APP_ADDR` | `:8120` | listen address |
 | `APP_ORIGIN` | (required) | e.g. `https://agendaclubber.magalz.space`; used for the Origin check and absolute links in emails |
 | `APP_TZ` | `America/Fortaleza` | IANA zone; `time/tzdata` is embedded. `seed-dev` reads it too: the sample events' dates and times are in this zone |
 | `MONGO_URI` | (required) | secret (it may carry credentials; never printed or logged). `mongodb://` only (the driver refuses `directConnection` with `mongodb+srv://`), a single-node replica set, and it must carry `directConnection=true` (checked at startup) |
 | `MONGO_DB` | `agenda` | database name: 1 to 38 letters, digits, `_` or `-` |
-| `TRUSTED_PROXY_CIDRS` | empty | comma-separated CIDRs whose `CF-Connecting-IP` header is trusted |
+| `TRUSTED_PROXY_CIDRS` | empty | comma-separated CIDRs whose `CF-Connecting-IP` header is trusted; required with `APP_ENV=prod`. A single address is `/32` or `/128`; a prefix that covers every address (`/0`, or an IPv4-mapped one of 96 bits or fewer) is refused, and no error echoes the value |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | | SMTP2GO in prod (`587`, mandatory STARTTLS); Mailpit in dev (`1025`). `SMTP_PORT` defaults to `587` and `SMTP_FROM` to `IgnisDev <ignisdev@magalz.space>`. With `APP_ENV=prod` the config refuses a missing `SMTP_HOST` or `SMTP_USERNAME` (TLS and login are mandatory there), and the SMTP sender requires `SMTP_PASSWORD` whenever `SMTP_USERNAME` is set. In dev with no `SMTP_HOST` and no `MAIL_DROP_DIR`, `serve` logs one warning, runs no outbox worker and leaves queued emails in the outbox |
 | `MAIL_DROP_DIR` | empty | dev only (refused with `APP_ENV=prod`): `serve` writes outgoing email as `.eml` files in this folder, From = `SMTP_FROM`, instead of sending; it wins over `SMTP_HOST` |
 | `SEED_PASSWORD` | empty | dev only: the password `seed-dev` gives the sample accounts (it must pass the password policy); the command refuses to run without it or with `APP_ENV=prod` |
@@ -95,7 +97,7 @@ Tokens are defined once in `web/static/css/tokens.css`; every other stylesheet u
 - Square corners everywhere (no border-radius except tiny status dots). 1px borders; 2px for "active" markers.
 - Body in JetBrains Mono; headings, wordmark and names in Space Mono. Weights 400 and 700 only.
 - UPPERCASE labels/nav/badges/buttons with letter-spacing (.05em buttons, .1em labels); body copy in lowercase-ish tone.
-- Neon border/glow, CRT 40px grid behind the page, scanlines; terminal microcopy: `$ ` before field labels, `[erro] …` for errors, `[✕]` close, `[→]` actions, section prompts like `~/`.
+- Neon border/glow, CRT 40px grid behind the page; terminal microcopy: `$ ` before field labels, `[erro] …` for errors, `[✕]` close, `[→]` actions, section prompts like `~/`.
 - Focus: `outline: 2px solid #fff; outline-offset: 2px`. Targets ≥ 24px. Links underlined. Nothing animates longer than 5 s; `prefers-reduced-motion: reduce` disables animations.
 - Wordmark: `◢◤ AGENDA_CLUBBER` + blinking block cursor (4 blinks). Page titles end with `· AGENDA CLUBBER`.
 - Footer on every page: `$ feito_por --dev=IgnisDev` and `contato: ignisdev@magalz.space` (mailto link).
@@ -164,7 +166,8 @@ Tokens are defined once in `web/static/css/tokens.css`; every other stylesheet u
 ## Testing and checks
 
 - Test first where behavior changes. Tests live next to the code (`*_test.go`), use the standard `testing` package and `net/http/httptest`; no assertion libraries.
-- Database tests use `mongotest.New(t)`, which needs `MONGO_TEST_URI`: a single-node replica set URI with `directConnection=true`. CI starts one; locally, run the pinned image from `deploy/compose.dev.yml` with `--replSet rs0`, initiate it, and point the variable at it.
+- Database tests use `mongotest.New(t)`, which needs `MONGO_TEST_URI`: a single-node replica set URI with `directConnection=true`. CI starts one, and without the variable the database tests fail when `CI` is set (they skip locally); locally, run the pinned image from `deploy/compose.dev.yml` with `--replSet rs0`, initiate it, and point the variable at it.
+- Browser tests: `go test -tags=browser ./internal/browsertest/...` (needs Chrome and `MONGO_TEST_URI`; the CI `browser` job runs it). They are outside `go test ./...`.
 - Before every commit: `gofmt -l .` prints nothing, `go vet ./...` and `go test -race -timeout 30m ./...` pass. (`-race` needs CGO; where no C compiler is available run `go test ./...` and say so.) The database packages can run past Go's default 10-minute test timeout under `-race`, hence `-timeout 30m`; on Windows add `-p 4` (more parallel packages exhaust local ports).
 
 ## Git and itsaplan
