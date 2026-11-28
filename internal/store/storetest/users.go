@@ -37,8 +37,7 @@ func RunUsers(t *testing.T, newStore NewStore) {
 				u.PhoneIsWhatsApp = true
 				u.IsAdmin = true
 				u.Status = uPendingApproval
-				u.FailedLogins = 2
-				u.LockedUntil = ptr(at(time.Hour))
+				u.PasswordRemindedAt = ptr(at(30 * time.Second))
 				u.EmailVerifiedAt = ptr(at(time.Minute))
 				u.ApprovedAt = ptr(at(2 * time.Minute))
 				u.ApprovedBy = approver.ID
@@ -55,14 +54,14 @@ func RunUsers(t *testing.T, newStore NewStore) {
 			local := inLocalZone(base)
 			u := newUser("ana", func(u *domain.User) {
 				u.PasswordChangedAt, u.CreatedAt, u.UpdatedAt = local, local, local
-				u.LockedUntil, u.EmailVerifiedAt, u.ApprovedAt = &local, &local, &local
+				u.PasswordRemindedAt, u.EmailVerifiedAt, u.ApprovedAt = &local, &local, &local
 			})
 			noErr(t, "create", e.r.Users.Create(e.ctx, &u))
 			got := e.getUser(u.ID)
 			wantUTC(t, "PasswordChangedAt", &got.PasswordChangedAt, base)
 			wantUTC(t, "CreatedAt", &got.CreatedAt, base)
 			wantUTC(t, "UpdatedAt", &got.UpdatedAt, base)
-			wantUTC(t, "LockedUntil", got.LockedUntil, base)
+			wantUTC(t, "PasswordRemindedAt", got.PasswordRemindedAt, base)
 			wantUTC(t, "EmailVerifiedAt", got.EmailVerifiedAt, base)
 			wantUTC(t, "ApprovedAt", got.ApprovedAt, base)
 		}},
@@ -247,18 +246,16 @@ func RunUsers(t *testing.T, newStore NewStore) {
 				isErr(t, fmt.Sprintf("MarkEmailVerified(%q)", id), e.r.Users.MarkEmailVerified(e.ctx, id, at(time.Hour)), domain.ErrNotFound)
 			}
 		}},
-		{"ChangePassword sets the hash and the dates and ends the lock", func(t *testing.T, e env) {
+		{"ChangePassword sets the hash and the dates and clears the reminder marker", func(t *testing.T, e env) {
 			u := e.user("ana", func(u *domain.User) {
-				u.FailedLogins = 3
-				u.LockedUntil = ptr(at(time.Hour))
+				u.PasswordRemindedAt = ptr(at(time.Hour))
 			})
 			noErr(t, "ChangePassword", e.r.Users.ChangePassword(e.ctx, u.ID, "hash-new", at(time.Minute)))
 			want := u
 			want.PasswordHash = "hash-new"
 			want.PasswordChangedAt = at(time.Minute)
 			want.UpdatedAt = at(time.Minute)
-			want.FailedLogins = 0
-			want.LockedUntil = nil
+			want.PasswordRemindedAt = nil
 			wantEqual(t, "user", normUser(e.getUser(u.ID)), normUser(want))
 		}},
 		{"MarkPasswordReminded sets the marker and UpdatedAt", func(t *testing.T, e env) {
@@ -350,98 +347,6 @@ func RunUsers(t *testing.T, newStore NewStore) {
 		{"ChangePassword returns ErrNotFound for a missing user", func(t *testing.T, e env) {
 			for _, id := range unknownIDs {
 				isErr(t, fmt.Sprintf("ChangePassword(%q)", id), e.r.Users.ChangePassword(e.ctx, id, "hash-new", at(time.Minute)), domain.ErrNotFound)
-			}
-		}},
-		{"RecordLoginFailure counts failures and locks at the limit", func(t *testing.T, e env) {
-			u := e.user("ana")
-			now, lockFor := at(time.Hour), 15*time.Minute
-			for i, wantLocked := range []bool{false, false, true} {
-				locked, err := e.r.Users.RecordLoginFailure(e.ctx, u.ID, now, 3, lockFor)
-				noErr(t, fmt.Sprintf("failure %d", i+1), err)
-				if locked != wantLocked {
-					t.Errorf("failure %d: locked = %v, want %v", i+1, locked, wantLocked)
-				}
-				got := e.getUser(u.ID)
-				if wantLocked {
-					if got.FailedLogins != 0 {
-						t.Errorf("failure %d: FailedLogins = %d after the lock, want 0", i+1, got.FailedLogins)
-					}
-					sameTimePtr(t, "LockedUntil", got.LockedUntil, now.Add(lockFor))
-				} else {
-					if got.FailedLogins != i+1 {
-						t.Errorf("failure %d: FailedLogins = %d, want %d", i+1, got.FailedLogins, i+1)
-					}
-					unsetTime(t, "LockedUntil", got.LockedUntil)
-				}
-			}
-		}},
-		{"RecordLoginFailure with a limit of 1 locks at the first failure", func(t *testing.T, e env) {
-			u := e.user("ana")
-			locked, err := e.r.Users.RecordLoginFailure(e.ctx, u.ID, at(time.Hour), 1, time.Minute)
-			noErr(t, "RecordLoginFailure", err)
-			if !locked {
-				t.Error("locked = false, want true")
-			}
-			got := e.getUser(u.ID)
-			sameTimePtr(t, "LockedUntil", got.LockedUntil, at(time.Hour+time.Minute))
-			if got.FailedLogins != 0 {
-				t.Errorf("FailedLogins = %d, want 0", got.FailedLogins)
-			}
-		}},
-		{"RecordLoginFailure never loses a count under concurrency", func(t *testing.T, e env) {
-			u := e.user("ana")
-			res := parallel(20, func(int) (bool, error) {
-				return e.r.Users.RecordLoginFailure(e.ctx, u.ID, at(time.Hour), 100, time.Minute)
-			})
-			for _, r := range res {
-				if r.err != nil || r.val {
-					t.Errorf("RecordLoginFailure = (%v, %v), want (false, nil)", r.val, r.err)
-				}
-			}
-			if got := e.getUser(u.ID).FailedLogins; got != 20 {
-				t.Errorf("FailedLogins = %d after 20 concurrent failures, want 20", got)
-			}
-		}},
-		{"RecordLoginFailure locks exactly once per limit under concurrency", func(t *testing.T, e env) {
-			u := e.user("ana")
-			res := parallel(20, func(int) (bool, error) {
-				return e.r.Users.RecordLoginFailure(e.ctx, u.ID, at(time.Hour), 5, time.Minute)
-			})
-			locks := 0
-			for _, r := range res {
-				noErr(t, "RecordLoginFailure", r.err)
-				if r.val {
-					locks++
-				}
-			}
-			if locks != 4 {
-				t.Errorf("%d calls reported a lock, want 4 (20 failures, 5 per lock)", locks)
-			}
-			if got := e.getUser(u.ID).FailedLogins; got != 0 {
-				t.Errorf("FailedLogins = %d, want 0 after the last lock", got)
-			}
-		}},
-		{"RecordLoginFailure returns ErrNotFound for a missing user", func(t *testing.T, e env) {
-			for _, id := range unknownIDs {
-				_, err := e.r.Users.RecordLoginFailure(e.ctx, id, at(time.Hour), 3, time.Minute)
-				isErr(t, fmt.Sprintf("RecordLoginFailure(%q)", id), err, domain.ErrNotFound)
-			}
-		}},
-		{"ResetLoginFailures zeroes the count and leaves the lock", func(t *testing.T, e env) {
-			u := e.user("ana", func(u *domain.User) {
-				u.FailedLogins = 2
-				u.LockedUntil = ptr(at(time.Hour))
-			})
-			noErr(t, "ResetLoginFailures", e.r.Users.ResetLoginFailures(e.ctx, u.ID))
-			got := e.getUser(u.ID)
-			if got.FailedLogins != 0 {
-				t.Errorf("FailedLogins = %d, want 0", got.FailedLogins)
-			}
-			sameTimePtr(t, "LockedUntil", got.LockedUntil, at(time.Hour))
-		}},
-		{"ResetLoginFailures returns ErrNotFound for a missing user", func(t *testing.T, e env) {
-			for _, id := range unknownIDs {
-				isErr(t, fmt.Sprintf("ResetLoginFailures(%q)", id), e.r.Users.ResetLoginFailures(e.ctx, id), domain.ErrNotFound)
 			}
 		}},
 		{"ListByStatus returns only the users with that status", func(t *testing.T, e env) {

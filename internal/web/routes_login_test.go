@@ -194,7 +194,7 @@ func TestLoginPageSendsASignedInUserOn(t *testing.T) {
 
 func TestLoginSuccess(t *testing.T) {
 	e := newLoginEnv(t)
-	u := e.user(t, func(u *domain.User) { u.FailedLogins = 2 })
+	e.user(t)
 
 	rec := e.signIn("  ANA@Agenda.Test ", loginTestPassword, "/eventos/12")
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/eventos/12" {
@@ -212,9 +212,6 @@ func TestLoginSuccess(t *testing.T) {
 		t.Error("the cookie names no stored session")
 	}
 
-	if got, err := e.store.Repos().Users.ByID(context.Background(), u.ID); err != nil || got.FailedLogins != 2 {
-		t.Errorf("FailedLogins = %d (err %v), want the 2 it had: a login never writes the account", got.FailedLogins, err)
-	}
 	home := serve(e.r, http.MethodGet, "/", withCookie(c))
 	if home.Code != http.StatusOK {
 		t.Errorf("GET / with the new session = %d, want 200", home.Code)
@@ -397,18 +394,6 @@ func TestLoginDisabledPointsToTheContactAddress(t *testing.T) {
 		`<a href="mailto:ignisdev@magalz.space">ignisdev@magalz.space</a>`)
 }
 
-// A lock stored before ACL-146 means nothing now: the right password signs in.
-func TestLoginIgnoresAStoredLock(t *testing.T) {
-	e := newLoginEnv(t)
-	until := webTestNow.Add(10 * time.Minute)
-	e.user(t, func(u *domain.User) { u.LockedUntil = &until; u.FailedLogins = 3 })
-
-	rec := e.signIn(loginTestEmail, loginTestPassword, "")
-	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("status = %d, want 303", rec.Code)
-	}
-}
-
 // fromIP makes the request come from addr (an "ip:port" string).
 func fromIP(addr string) func(*http.Request) {
 	return func(req *http.Request) { req.RemoteAddr = addr }
@@ -422,7 +407,7 @@ func TestLoginBlocksTheClientAfterFiveWrongPasswords(t *testing.T) {
 	e := newLoginEnv(t)
 	now := webTestNow
 	e.app.Now = func() time.Time { return now }
-	u := e.user(t)
+	e.user(t)
 	const blocked = "192.0.2.50:4000"
 
 	tries := []string{loginTestEmail, "ninguem@agenda.test", loginTestEmail, "outro@agenda.test", loginTestEmail}
@@ -457,13 +442,6 @@ func TestLoginBlocksTheClientAfterFiveWrongPasswords(t *testing.T) {
 		t.Errorf("15m after the first failure: status = %d, want 303", rec.Code)
 	}
 
-	got, err := e.store.Repos().Users.ByID(context.Background(), u.ID)
-	if err != nil {
-		t.Fatalf("ByID: %v", err)
-	}
-	if got.FailedLogins != 0 || got.LockedUntil != nil {
-		t.Errorf("FailedLogins = %d, LockedUntil = %v; the account must never change", got.FailedLogins, got.LockedUntil)
-	}
 	e.wantNoSecrets(t)
 }
 
@@ -512,7 +490,7 @@ func TestLoginBlockIsPerIPv6Prefix(t *testing.T) {
 func TestLoginAnswersTheSameForARegisteredAndAnUnknownEmail(t *testing.T) {
 	const unknown = "ninguem@agenda.test"
 	e := newLoginEnv(t)
-	u := e.user(t)
+	e.user(t)
 
 	for i := 1; i <= 8; i++ {
 		registered := e.signIn(loginTestEmail, loginTestWrong, "/eventos/12", fromIP("192.0.2.60:4000"))
@@ -531,12 +509,8 @@ func TestLoginAnswersTheSameForARegisteredAndAnUnknownEmail(t *testing.T) {
 	if rec := e.signIn(loginTestEmail, loginTestPassword, "", fromIP("192.0.2.60:4000")); rec.Code != http.StatusUnauthorized {
 		t.Errorf("the right password from a blocked client: status = %d, want 401", rec.Code)
 	}
-	got, err := e.store.Repos().Users.ByID(context.Background(), u.ID)
-	if err != nil {
-		t.Fatalf("ByID: %v", err)
-	}
-	if got.LockedUntil != nil || got.FailedLogins != 0 {
-		t.Errorf("FailedLogins = %d, LockedUntil = %v after the wrong passwords, want 0 and none", got.FailedLogins, got.LockedUntil)
+	if rec := e.signIn(loginTestEmail, loginTestPassword, "", fromIP("192.0.2.62:4000")); rec.Code != http.StatusSeeOther {
+		t.Errorf("the right password from another client: status = %d, want 303", rec.Code)
 	}
 }
 
@@ -621,7 +595,7 @@ func TestLoginServerErrorsAre500AndLeakNothing(t *testing.T) {
 
 	t.Run("malformed stored hash", func(t *testing.T) {
 		e := newLoginEnv(t)
-		u := insertWebUser(t, e.store, loginTestEmail) // "placeholder-hash" is not a PHC string
+		insertWebUser(t, e.store, loginTestEmail) // "placeholder-hash" is not a PHC string
 
 		rec := e.signIn(loginTestEmail, loginTestPassword, "")
 		if rec.Code != http.StatusInternalServerError || rec.Body.String() != "erro interno" {
@@ -632,9 +606,6 @@ func TestLoginServerErrorsAre500AndLeakNothing(t *testing.T) {
 			t.Errorf("the failure was not logged:\n%s", e.logs)
 		}
 		e.wantNoSecrets(t)
-		if got, err := e.store.Repos().Users.ByID(context.Background(), u.ID); err != nil || got.FailedLogins != 0 {
-			t.Errorf("a broken hash counted %d failures (err %v), want 0", got.FailedLogins, err)
-		}
 	})
 }
 

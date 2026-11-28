@@ -365,15 +365,11 @@ func TestResetPasswordRefusesAnAccountThatIsNotActive(t *testing.T) {
 	}
 }
 
-func TestResetPasswordEndsEverySessionAndUnlocksTheAccount(t *testing.T) {
+func TestResetPasswordEndsEverySessionOfThePerson(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
-	locked := testNow.Add(time.Hour)
-	u := insertLoginUser(t, s, func(u *domain.User) { u.FailedLogins = 4; u.LockedUntil = &locked })
+	u := insertLoginUser(t, s)
 	other := insertActiveUser(t, s, "outra@agenda.test")
-	if got := loginReload(t, s, u.ID); got.FailedLogins != 4 || got.LockedUntil == nil {
-		t.Fatalf("fixture: failed logins %d, locked until %v", got.FailedLogins, got.LockedUntil)
-	}
 	start := func(userID string) string {
 		raw, _, err := auth.StartSession(ctx, s.Repos().Sessions, userID, "test-agent", testNow)
 		if err != nil {
@@ -405,9 +401,6 @@ func TestResetPasswordEndsEverySessionAndUnlocksTheAccount(t *testing.T) {
 	sessionIs(theirs, nil) // someone else's login stays
 
 	got := loginReload(t, s, u.ID)
-	if got.FailedLogins != 0 || got.LockedUntil != nil {
-		t.Errorf("failed logins %d, locked until %v after the reset, want 0 and none", got.FailedLogins, got.LockedUntil)
-	}
 	if !got.PasswordChangedAt.Equal(resetAt.Truncate(time.Millisecond)) {
 		t.Errorf("PasswordChangedAt = %v, want %v", got.PasswordChangedAt, resetAt)
 	}
@@ -415,7 +408,6 @@ func TestResetPasswordEndsEverySessionAndUnlocksTheAccount(t *testing.T) {
 	if len(hashes) != 2 || hashes[1] != loginHash() {
 		t.Errorf("history = %v, want the new hash then the old one", hashes)
 	}
-	// A locked account would be refused here.
 	if _, err := Login(ctx, s, loginEmail, resetNewPassword); err != nil {
 		t.Errorf("login with the new password: %v", err)
 	}

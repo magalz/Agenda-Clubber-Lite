@@ -637,8 +637,8 @@ func RunTx(t *testing.T, newStore NewStore) {
 				}
 			}
 		}},
-		{"concurrent Users.RecordLoginFailure vs Sessions.Create succeeds without write conflicts", func(t *testing.T, e env) {
-			u := e.user("race-login-failure")
+		{"concurrent Users.MarkPasswordReminded vs Sessions.Create succeeds without write conflicts", func(t *testing.T, e env) {
+			u := e.user("race-password-reminded")
 			const workers = 4
 			const iters = 20
 			for i := range iters {
@@ -650,12 +650,12 @@ func RunTx(t *testing.T, newStore NewStore) {
 					go func(idx int) {
 						defer wg.Done()
 						<-start
-						_, errs[idx] = e.r.Users.RecordLoginFailure(e.ctx, u.ID, base, 1000, time.Minute)
+						errs[idx] = e.r.Users.MarkPasswordReminded(e.ctx, u.ID, base)
 					}(w)
 					go func(idx int) {
 						defer wg.Done()
 						<-start
-						sess := newSession(u.ID, fmt.Sprintf("race-fail-sess-%d-%d", i, w))
+						sess := newSession(u.ID, fmt.Sprintf("race-remind-sess-%d-%d", i, w))
 						errs[idx] = e.r.Sessions.Create(e.ctx, sess)
 					}(workers + w)
 				}
@@ -664,10 +664,6 @@ func RunTx(t *testing.T, newStore NewStore) {
 				for idx, err := range errs {
 					noErr(t, fmt.Sprintf("iter %d worker %d", i, idx), err)
 				}
-			}
-			got := e.getUser(u.ID)
-			if got.FailedLogins != workers*iters {
-				t.Errorf("FailedLogins = %d, want %d", got.FailedLogins, workers*iters)
 			}
 		}},
 	})

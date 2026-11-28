@@ -81,8 +81,8 @@ type Users interface {
 
 	// ChangePassword makes newHash the current hash and keeps the hash it
 	// replaces as the single previous one (the one before that is forgotten). It
-	// sets PasswordChangedAt and UpdatedAt (to now), sets FailedLogins to 0 and
-	// clears LockedUntil. It also resets PasswordRemindedAt. An empty newHash is
+	// sets PasswordChangedAt and UpdatedAt (to now) and resets
+	// PasswordRemindedAt. An empty newHash is
 	// a FieldErrors with the key "password_hash". A missing user is ErrNotFound.
 	ChangePassword(ctx context.Context, id, newHash string, now time.Time) error
 
@@ -120,18 +120,6 @@ type Users interface {
 	// RecentPasswordHashes returns the current hash first, then the previous one
 	// if there is one: one or two entries. A missing user is ErrNotFound.
 	RecentPasswordHashes(ctx context.Context, id string) ([]string, error)
-
-	// RecordLoginFailure adds 1 to FailedLogins in one atomic step, so
-	// concurrent calls never lose a count. When the count reaches maxFailures
-	// the same step sets LockedUntil to now+lockFor, sets FailedLogins back to 0
-	// and the call returns locked=true; otherwise locked is false. Callers pass
-	// maxFailures >= 1 and lockFor > 0. A missing user is ErrNotFound.
-	RecordLoginFailure(ctx context.Context, id string, now time.Time, maxFailures int, lockFor time.Duration) (locked bool, err error)
-
-	// ResetLoginFailures sets FailedLogins to 0 and leaves LockedUntil alone:
-	// a lock ends when it expires or when the password changes. A missing user
-	// is ErrNotFound.
-	ResetLoginFailures(ctx context.Context, id string) error
 
 	// ListAdminEmails returns the email of every user with IsAdmin set and
 	// status active, in ascending order.

@@ -230,9 +230,6 @@ func (u User) Validate() error {
 	if !u.Status.Valid() {
 		e.Add("status", MsgInvalid)
 	}
-	if u.FailedLogins < 0 {
-		e.Add("failed_logins", msgNegative)
-	}
 	if u.PasswordHash == "" {
 		e.Add("password_hash", MsgRequired)
 	}

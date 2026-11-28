@@ -81,8 +81,8 @@ func TestCreateAdminCreatesAnActiveAdmin(t *testing.T) {
 			if u.Name != "Ana Admin" || u.Email != "ana@example.com" || u.Phone != tc.wantPhone {
 				t.Errorf("name, email, phone = %q, %q, %q; want %q, %q, %q", u.Name, u.Email, u.Phone, "Ana Admin", "ana@example.com", tc.wantPhone)
 			}
-			if u.Status != domain.UserStatusActive || !u.IsAdmin || u.ApprovedBy != "" || u.FailedLogins != 0 {
-				t.Errorf("status = %q, admin = %v, approved by %q, failed logins = %d; want an active admin nobody approved", u.Status, u.IsAdmin, u.ApprovedBy, u.FailedLogins)
+			if u.Status != domain.UserStatusActive || !u.IsAdmin || u.ApprovedBy != "" {
+				t.Errorf("status = %q, admin = %v, approved by %q; want an active admin nobody approved", u.Status, u.IsAdmin, u.ApprovedBy)
 			}
 			if u.EmailVerifiedAt == nil {
 				t.Fatal("EmailVerifiedAt is unset, want now")

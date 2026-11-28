@@ -125,7 +125,6 @@ func TestChangePasswordSetsThePasswordAndEndsTheOtherSessions(t *testing.T) {
 	if _, err := Login(ctx, s, resetEmail, resetNewPassword); err != nil {
 		t.Errorf("login with the new password: %v", err)
 	}
-	// Last, because a failed login counts against the account.
 	_, err := Login(ctx, s, resetEmail, loginPassword)
 	loginIs(t, "login with the old password", err, ErrLoginFailed)
 }
@@ -343,31 +342,8 @@ func TestChangePasswordWrongCurrentNeverLocksTheAccount(t *testing.T) {
 			t.Fatalf("attempt %d: current_password = %q, want %q", i, fe["current_password"], passwordMsgWrongCurrent)
 		}
 	}
-	if got := loginReload(t, s, u.ID); got.FailedLogins != 0 || got.LockedUntil != nil {
-		t.Errorf("FailedLogins = %d, LockedUntil = %v; want 0, nil", got.FailedLogins, got.LockedUntil)
-	}
 	if err := ChangePassword(ctx, s, u.ID, session, loginPassword, resetNewPassword, resetNewPassword, passwordAt); err != nil {
 		t.Fatalf("ChangePassword with the right password after the failures: %v", err)
-	}
-}
-
-// A lock stored before ACL-146 is ignored: the right current password changes it.
-func TestChangePasswordIgnoresAStoredLock(t *testing.T) {
-	s := newTestStore(t)
-	until := passwordAt.Add(time.Hour)
-	u := resetUser(t, s)
-	if err := s.WithTx(t.Context(), func(ctx context.Context, r domain.Repos) error {
-		_, err := r.Users.RecordLoginFailure(ctx, u.ID, passwordAt, 1, time.Hour)
-		return err
-	}); err != nil {
-		t.Fatalf("seed the lock: %v", err)
-	}
-	if got := loginReload(t, s, u.ID); got.LockedUntil == nil || !got.LockedUntil.After(passwordAt) {
-		t.Fatalf("seed: LockedUntil = %v, want a lock until %v", got.LockedUntil, until)
-	}
-
-	if err := ChangePassword(t.Context(), s, u.ID, "", loginPassword, resetNewPassword, resetNewPassword, passwordAt); err != nil {
-		t.Fatalf("ChangePassword while a stored lock is set: %v", err)
 	}
 }
 
@@ -384,7 +360,7 @@ func TestChangePasswordHistoryRefusalIsNotAWrongCurrentPassword(t *testing.T) {
 	}
 }
 
-func TestChangePasswordFieldErrorsRecordNoFailures(t *testing.T) {
+func TestChangePasswordFieldErrorsAreNotAWrongCurrentPassword(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
 	u := resetUser(t, s)
@@ -397,9 +373,6 @@ func TestChangePasswordFieldErrorsRecordNoFailures(t *testing.T) {
 	err = ChangePassword(ctx, s, u.ID, "", loginWrong, "abc", "abc", passwordAt)
 	signupAssertKeys(t, signupFieldErrors(t, err), "password")
 
-	if got := loginReload(t, s, u.ID); got.FailedLogins != 0 || got.LockedUntil != nil {
-		t.Errorf("FailedLogins = %d, LockedUntil = %v; want 0, nil", got.FailedLogins, got.LockedUntil)
-	}
 }
 
 func TestCheckPasswordHistory(t *testing.T) {
@@ -423,9 +396,6 @@ func TestCheckPasswordHistory(t *testing.T) {
 			}
 		})
 	}
-	if got := loginReload(t, s, u.ID); got.FailedLogins != 0 || got.LockedUntil != nil {
-		t.Errorf("FailedLogins = %d, LockedUntil = %v; want 0, nil", got.FailedLogins, got.LockedUntil)
-	}
 }
 
 func TestCheckPasswordHistorySkipsStoreAndArgon2OnEmptyOrOverlong(t *testing.T) {
@@ -445,14 +415,11 @@ func TestCheckPasswordHistorySkipsStoreAndArgon2OnEmptyOrOverlong(t *testing.T) 
 			}
 		})
 	}
-	if got := loginReload(t, s, broken.ID); got.FailedLogins != 0 {
-		t.Errorf("FailedLogins = %d, want 0", got.FailedLogins)
-	}
 }
 
-// A wrong current password is only "not met": the account is never touched and
-// the right one still answers (ACL-146).
-func TestCheckPasswordHistoryNeverTouchesTheAccount(t *testing.T) {
+// A wrong current password is only "not met": the right one still answers
+// afterwards (ACL-146).
+func TestCheckPasswordHistoryWrongCurrentLeavesTheRightOneWorking(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
 	u := resetUser(t, s)
@@ -462,9 +429,6 @@ func TestCheckPasswordHistoryNeverTouchesTheAccount(t *testing.T) {
 		if err != nil || ok {
 			t.Fatalf("attempt %d: CheckPasswordHistory = %v, %v; want false, nil", i, ok, err)
 		}
-	}
-	if got := loginReload(t, s, u.ID); got.FailedLogins != 0 || got.LockedUntil != nil {
-		t.Errorf("FailedLogins = %d, LockedUntil = %v; want 0, nil", got.FailedLogins, got.LockedUntil)
 	}
 	ok, err := CheckPasswordHistory(ctx, s, u.ID, loginPassword, resetNewPassword)
 	if err != nil || !ok {
