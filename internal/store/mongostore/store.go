@@ -143,14 +143,6 @@ func (s *Store) inTx(ctx context.Context, fn func(ctx context.Context) error) er
 	return s.WithTx(ctx, func(ctx context.Context, _ domain.Repos) error { return fn(ctx) })
 }
 
-// Ping returns nil when the database answers.
-func (s *Store) Ping(ctx context.Context) error {
-	if err := s.client.Ping(ctx, readpref.Primary()); err != nil {
-		return fmt.Errorf("mongostore: ping: %w", err)
-	}
-	return nil
-}
-
 // Close releases the connections. It is idempotent: a second call returns nil.
 func (s *Store) Close(ctx context.Context) error {
 	s.mu.Lock()
