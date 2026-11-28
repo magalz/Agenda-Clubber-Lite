@@ -77,7 +77,7 @@
         </section>
       </div>
       <div class="field">
-        <label class="check"><input type="checkbox" name="aceite" value="1" required :disabled="locked" aria-describedby="aceite-hint{{with index .Errors "aceite"}} erro-aceite{{end}}"{{with index .Errors "aceite"}} aria-invalid="true"{{end}}> tenho 18 anos ou mais e li e aceito os <a href="/termos" target="_blank" rel="noopener noreferrer">Termos de Uso</a> e o <a href="/privacidade" target="_blank" rel="noopener noreferrer">Aviso de Privacidade</a></label>
+        <label class="check"><input type="checkbox" name="aceite" value="1" required :disabled="locked" aria-describedby="aceite-hint{{with index .Errors "aceite"}} erro-aceite{{end}}"{{with index .Errors "aceite"}} aria-invalid="true"{{end}}> <span>tenho 18 anos ou mais e li e aceito os <a href="/termos" target="_blank" rel="noopener noreferrer">Termos de Uso</a> e o <a href="/privacidade" target="_blank" rel="noopener noreferrer">Aviso de Privacidade</a></span></label>
         <p class="hint" id="aceite-hint" hidden :hidden="unlocked">role o texto até o fim para liberar a caixa</p>
         {{template "field-error" (dict "Errors" .Errors "Field" "aceite")}}
       </div>
