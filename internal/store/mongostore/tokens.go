@@ -78,6 +78,11 @@ func (r tokens) Consume(ctx context.Context, purpose domain.TokenPurpose, hash [
 	return d.token(), nil
 }
 
+// DeleteForUser is a stub until the contract test is green.
+func (r tokens) DeleteForUser(ctx context.Context, userID string) (int, error) {
+	return 0, nil
+}
+
 // DeleteExpired removes the tokens that are used or have ExpiresAt up to now.
 func (r tokens) DeleteExpired(ctx context.Context, now time.Time) (int, error) {
 	res, err := r.coll().DeleteMany(ctx, bson.M{"$or": bson.A{

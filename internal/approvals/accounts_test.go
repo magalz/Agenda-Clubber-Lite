@@ -852,6 +852,53 @@ func TestBlockAccount(t *testing.T) {
 	}
 }
 
+// Blocking retires the person's tokens, so a reset or email-change link issued
+// before the block does not work after the account is unblocked; the tokens of
+// somebody else stay.
+func TestBlockAccountRetiresTheTokens(t *testing.T) {
+	f := newAccountsFixture(t)
+	person := insertUser(t, f.s, "ana@agenda.test")
+	bystander := insertUser(t, f.s, "bia@agenda.test")
+	mint := func(userID string, purpose domain.TokenPurpose, n byte) domain.Token {
+		t.Helper()
+		tok := domain.Token{
+			UserID: userID, Purpose: purpose, Hash: bytes.Repeat([]byte{n}, domain.TokenHashLen),
+			ExpiresAt: testNow.Add(24 * time.Hour), CreatedAt: testNow,
+		}
+		if purpose == domain.TokenPurposeChangeEmail {
+			tok.NewEmail = "nova@agenda.test"
+		}
+		if err := f.s.Repos().Tokens.Create(t.Context(), &tok); err != nil {
+			t.Fatalf("create token: %v", err)
+		}
+		return tok
+	}
+	reset := mint(person.ID, domain.TokenPurposeResetPassword, 1)
+	change := mint(person.ID, domain.TokenPurposeChangeEmail, 2)
+	other := mint(bystander.ID, domain.TokenPurposeResetPassword, 3)
+	now := testNow.Add(time.Hour)
+
+	if err := BlockAccount(t.Context(), f.s, f.admin, person.ID, "", now); err != nil {
+		t.Fatalf("BlockAccount: %v", err)
+	}
+	if err := UnblockAccount(t.Context(), f.s, f.admin, person.ID, now.Add(time.Hour)); err != nil {
+		t.Fatalf("UnblockAccount: %v", err)
+	}
+
+	later := now.Add(2 * time.Hour)
+	for _, tok := range []domain.Token{reset, change} {
+		if _, err := f.s.Repos().Tokens.Consume(t.Context(), tok.Purpose, tok.Hash, later); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("%s link after block and unblock: err = %v, want ErrNotFound", tok.Purpose, err)
+		}
+	}
+	if _, err := f.s.Repos().Tokens.Consume(t.Context(), other.Purpose, other.Hash, later); err != nil {
+		t.Errorf("the token of somebody else: %v", err)
+	}
+	if n, err := f.s.Repos().Tokens.DeleteForUser(t.Context(), person.ID); err != nil || n != 0 {
+		t.Errorf("tokens left for the blocked person = %d, err %v; want none", n, err)
+	}
+}
+
 // An admin can block another admin, and the reason is optional.
 func TestBlockAccountAnotherAdmin(t *testing.T) {
 	f := newAccountsFixture(t)

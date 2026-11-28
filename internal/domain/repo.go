@@ -170,6 +170,11 @@ type Tokens interface {
 	// the rule Consume uses), and returns how many it removed. The unused
 	// tokens that have not expired stay.
 	DeleteExpired(ctx context.Context, now time.Time) (int, error)
+
+	// DeleteForUser removes every token of the user, used or not, whatever its
+	// purpose, and returns how many it removed. A user without tokens, or an
+	// unknown user, is not an error: it removes none.
+	DeleteForUser(ctx context.Context, userID string) (int, error)
 }
 
 // Sessions stores logins, identified by the SHA-256 of the cookie value.

@@ -446,6 +446,86 @@ func TestConfirmEmailChangeRefusesBadLinks(t *testing.T) {
 		}
 	})
 
+	// A refusal on the account's state leaves the email as it was.
+	requireEmailKept := func(t *testing.T, s domain.Store, u domain.User) {
+		t.Helper()
+		if got, err := s.Repos().Users.ByID(t.Context(), u.ID); err != nil || got.Email != u.Email {
+			t.Errorf("user = email %q, err %v; want it unchanged (%s)", got.Email, err, u.Email)
+		}
+	}
+
+	t.Run("link requested before a password change", func(t *testing.T) {
+		s := newTestStore(t)
+		ctx := t.Context()
+		u := insertLoginUser(t, s)
+		raw := profileChangeToken(t, s, u.ID, profileNewEmail, testNow)
+		if err := ChangePassword(ctx, s, u.ID, "", loginPassword, resetNewPassword, resetNewPassword, testNow.Add(10*time.Minute)); err != nil {
+			t.Fatalf("ChangePassword: %v", err)
+		}
+		if _, err := ConfirmEmailChange(ctx, s, raw, testNow.Add(20*time.Minute)); !errors.Is(err, ErrEmailChangeInvalid) {
+			t.Errorf("err = %v, want ErrEmailChangeInvalid", err)
+		}
+		requireEmailKept(t, s, u)
+	})
+
+	t.Run("link requested before a password reset", func(t *testing.T) {
+		s := newTestStore(t)
+		ctx := t.Context()
+		u := insertLoginUser(t, s)
+		raw := profileChangeToken(t, s, u.ID, profileNewEmail, testNow)
+		reset := resetToken(t, s, u.ID, testNow.Add(5*time.Minute))
+		if err := ResetPassword(ctx, s, reset, resetNewPassword, resetNewPassword, testNow.Add(10*time.Minute)); err != nil {
+			t.Fatalf("ResetPassword: %v", err)
+		}
+		if _, err := ConfirmEmailChange(ctx, s, raw, testNow.Add(20*time.Minute)); !errors.Is(err, ErrEmailChangeInvalid) {
+			t.Errorf("err = %v, want ErrEmailChangeInvalid", err)
+		}
+		requireEmailKept(t, s, u)
+	})
+
+	t.Run("account that is not active", func(t *testing.T) {
+		for _, status := range []domain.UserStatus{domain.UserStatusDisabled, domain.UserStatusPendingApproval} {
+			s := newTestStore(t)
+			u := insertLoginUser(t, s, func(u *domain.User) { u.Status = status })
+			raw := profileChangeToken(t, s, u.ID, profileNewEmail, testNow)
+			if _, err := ConfirmEmailChange(t.Context(), s, raw, profileConfirmAt); !errors.Is(err, ErrEmailChangeInvalid) {
+				t.Errorf("status %s: err = %v, want ErrEmailChangeInvalid", status, err)
+			}
+			requireEmailKept(t, s, u)
+		}
+	})
+
+	t.Run("refusal leaves the link unspent", func(t *testing.T) {
+		s := newTestStore(t)
+		ctx := t.Context()
+		u := insertLoginUser(t, s, func(u *domain.User) { u.Status = domain.UserStatusDisabled })
+		raw := profileChangeToken(t, s, u.ID, profileNewEmail, testNow)
+		if _, err := ConfirmEmailChange(ctx, s, raw, profileConfirmAt); !errors.Is(err, ErrEmailChangeInvalid) {
+			t.Fatalf("err = %v, want ErrEmailChangeInvalid", err)
+		}
+		hash, err := auth.HashToken(raw)
+		if err != nil {
+			t.Fatalf("HashToken: %v", err)
+		}
+		if _, err := s.Repos().Tokens.Consume(ctx, domain.TokenPurposeChangeEmail, hash, profileConfirmAt); err != nil {
+			t.Errorf("the refused link spent the token: %v", err)
+		}
+	})
+
+	t.Run("link requested after the last password change still works", func(t *testing.T) {
+		s := newTestStore(t)
+		ctx := t.Context()
+		u := insertLoginUser(t, s)
+		if err := ChangePassword(ctx, s, u.ID, "", loginPassword, resetNewPassword, resetNewPassword, testNow.Add(10*time.Minute)); err != nil {
+			t.Fatalf("ChangePassword: %v", err)
+		}
+		raw := profileChangeToken(t, s, u.ID, profileNewEmail, testNow.Add(15*time.Minute))
+		got, err := ConfirmEmailChange(ctx, s, raw, testNow.Add(20*time.Minute))
+		if err != nil || got.Email != profileNewEmail {
+			t.Errorf("ConfirmEmailChange = email %q, err %v; want %s", got.Email, err, profileNewEmail)
+		}
+	})
+
 	t.Run("used token", func(t *testing.T) {
 		s := newTestStore(t)
 		ctx := t.Context()

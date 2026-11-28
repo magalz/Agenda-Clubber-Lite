@@ -215,6 +215,43 @@ func RunTokens(t *testing.T, newStore NewStore) {
 				}
 			}
 		}},
+		{"DeleteForUser removes every token of the user, used or not, and only theirs", func(t *testing.T, e env) {
+			ana, bia := e.user("ana"), e.user("bia")
+			unused := e.token(ana.ID, resetPassword, "unused")
+			other := e.token(ana.ID, changeEmail, "other")
+			used := e.token(ana.ID, verifyEmail, "used")
+			_, err := e.r.Tokens.Consume(e.ctx, used.Purpose, used.Hash, at(time.Minute))
+			noErr(t, "Consume", err)
+			bystander := e.token(bia.ID, resetPassword, "bia")
+
+			n, err := e.r.Tokens.DeleteForUser(e.ctx, ana.ID)
+			noErr(t, "DeleteForUser", err)
+			if n != 3 {
+				t.Errorf("DeleteForUser = %d, want 3", n)
+			}
+			for _, tok := range []domain.Token{unused, other} {
+				_, err := e.r.Tokens.Consume(e.ctx, tok.Purpose, tok.Hash, at(2*time.Minute))
+				isErr(t, "Consume of a deleted "+string(tok.Purpose)+" token", err, domain.ErrNotFound)
+			}
+			if _, err := e.r.Tokens.Consume(e.ctx, bystander.Purpose, bystander.Hash, at(2*time.Minute)); err != nil {
+				t.Errorf("Consume of the token of another user: %v", err)
+			}
+			n, err = e.r.Tokens.DeleteForUser(e.ctx, ana.ID)
+			noErr(t, "second DeleteForUser", err)
+			if n != 0 {
+				t.Errorf("second DeleteForUser = %d, want 0", n)
+			}
+		}},
+		{"DeleteForUser removes nothing for a user without tokens or an unknown user", func(t *testing.T, e env) {
+			ana := e.user("ana")
+			for _, id := range append([]string{ana.ID}, unknownRefs...) {
+				n, err := e.r.Tokens.DeleteForUser(e.ctx, id)
+				noErr(t, fmt.Sprintf("DeleteForUser(%q)", id), err)
+				if n != 0 {
+					t.Errorf("DeleteForUser(%q) = %d, want 0", id, n)
+				}
+			}
+		}},
 		{"DeleteExpired keeps the unused tokens that have not expired and returns 0", func(t *testing.T, e env) {
 			n, err := e.r.Tokens.DeleteExpired(e.ctx, base)
 			noErr(t, "DeleteExpired on an empty store", err)
