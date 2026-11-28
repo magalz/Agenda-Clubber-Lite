@@ -510,17 +510,14 @@ func TestPasswordVerifyLooksNowhereForInputThatCannotBeChecked(t *testing.T) {
 	}
 }
 
-// passwordAccountUntouched fails if a wrong password changed the account's
-// failure counters: the block is the client's, never the account's (ACL-146).
-func passwordAccountUntouched(t *testing.T, e passwordEnv) {
+// passwordOtherClientWorks fails unless a client other than the blocked one
+// still gets "ok" for the right current password: the block is the client's,
+// never the account's (ACL-146).
+func passwordOtherClientWorks(t *testing.T, e passwordEnv) {
 	t.Helper()
-	u, err := e.store.Repos().Users.ByID(context.Background(), e.user.ID)
-	if err != nil {
-		t.Fatalf("ByID: %v", err)
-	}
-	if u.FailedLogins != 0 || u.LockedUntil != nil {
-		t.Errorf("FailedLogins = %d, LockedUntil = %v; want 0, nil", u.FailedLogins, u.LockedUntil)
-	}
+	form := url.Values{"current_password": {loginTestPassword}, "password": {signupPassword}}
+	rec := post(e.r, passwordPathCheck, form.Encode(), withCookie(e.cookie), hx, func(req *http.Request) { req.RemoteAddr = "192.0.2.77:4000" })
+	passwordItemState(t, rec, "ok")
 }
 
 // Five wrong current passwords from one client block it: the sixth post, even
@@ -542,7 +539,7 @@ func TestPasswordChangeBlocksTheClientAfterFiveWrongCurrentPasswords(t *testing.
 	rec = e.change(loginTestPassword, signupPassword, signupPassword)
 	confirmAssertPage(t, rec, http.StatusTooManyRequests, "Trocar senha", passwordMsgLocked, `role="alert"`)
 	e.wantUnchanged(t)
-	passwordAccountUntouched(t, e)
+	passwordOtherClientWorks(t, e)
 	passwordWantNoSecrets(t, "the log", e.logs.String())
 }
 
@@ -557,7 +554,7 @@ func TestPasswordVerifyChargesNothing(t *testing.T) {
 		passwordItemState(t, e.verifyWith(passwordWrong, signupPassword), "pending")
 	}
 	passwordItemState(t, e.verifyWith(loginTestPassword, signupPassword), "ok")
-	passwordAccountUntouched(t, e)
+	passwordOtherClientWorks(t, e)
 
 	// Five wrong submits are five failures, not twenty-five: the fifth still gets
 	// the form error, the sixth is the block.
@@ -577,7 +574,7 @@ func TestPasswordVerifyWhileBlockedAnswersPending(t *testing.T) {
 	}
 
 	passwordItemState(t, e.verifyWith(loginTestPassword, signupPassword), "pending")
-	passwordAccountUntouched(t, e)
+	passwordOtherClientWorks(t, e)
 	passwordWantNoSecrets(t, "the log", e.logs.String())
 }
 
