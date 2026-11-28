@@ -157,7 +157,7 @@ func TestRunServeWithoutMongoURIFails(t *testing.T) {
 	for _, args := range [][]string{nil, {"serve"}} {
 		var stdout, stderr bytes.Buffer
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		code := run(ctx, args, getenvOf("APP_ORIGIN", "http://"+addr, "APP_ADDR", addr), nil, &stdout, &stderr)
+		code := run(ctx, args, getenvOf("APP_ORIGIN", "http://"+addr, "APP_ADDR", addr, "TRUSTED_PROXY_CIDRS", "10.0.0.0/8"), nil, &stdout, &stderr)
 		cancel()
 		if code != 1 {
 			t.Errorf("run(%v) = %d, want 1", args, code)
@@ -175,7 +175,7 @@ func TestRunServeRejectedMongoURIIsNotEchoed(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	env := getenvOf("APP_ORIGIN", "http://"+addr, "APP_ADDR", addr,
+	env := getenvOf("APP_ORIGIN", "http://"+addr, "APP_ADDR", addr, "TRUSTED_PROXY_CIDRS", "10.0.0.0/8",
 		"MONGO_URI", "postgres://dbuser:uri-secret@db.example:5432/agenda")
 	if code := run(ctx, []string{"serve"}, env, nil, &stdout, &stderr); code != 1 {
 		t.Errorf("exit code = %d, want 1", code)

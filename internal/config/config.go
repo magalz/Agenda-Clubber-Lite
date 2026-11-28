@@ -171,10 +171,20 @@ func Load(getenv func(string) string) (Config, error) {
 		if entry = strings.TrimSpace(entry); entry == "" {
 			continue
 		}
-		if _, err := netip.ParsePrefix(entry); err != nil {
-			return Config{}, fmt.Errorf("TRUSTED_PROXY_CIDRS: invalid CIDR %q", entry)
+		prefix, err := netip.ParsePrefix(entry)
+		if err != nil {
+			return Config{}, fmt.Errorf("TRUSTED_PROXY_CIDRS: invalid CIDR (an address alone is written with /32 or /128)")
+		}
+		// A /0 would trust the client IP header from anyone.
+		if prefix.Bits() == 0 {
+			return Config{}, fmt.Errorf("TRUSTED_PROXY_CIDRS: a /0 prefix is refused (it would trust every client)")
 		}
 		cfg.TrustedProxyCIDRs = append(cfg.TrustedProxyCIDRs, entry)
+	}
+	// Behind the tunnel every request comes from cloudflared: without a trusted
+	// proxy each per-IP limit becomes one bucket for the whole site.
+	if cfg.Env == "prod" && len(cfg.TrustedProxyCIDRs) == 0 {
+		return Config{}, fmt.Errorf("TRUSTED_PROXY_CIDRS: required with APP_ENV=prod (CIDRs of the proxies whose CF-Connecting-IP is trusted)")
 	}
 
 	cfg.SMTP.Host = get("SMTP_HOST", "")
