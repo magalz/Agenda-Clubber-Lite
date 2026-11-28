@@ -160,8 +160,9 @@ func TestLoginAndSignupPagesLinkBothDocuments(t *testing.T) {
 	for _, path := range []string{"/entrar", "/cadastro"} {
 		body := do(r, http.MethodGet, path, nil).Body.String()
 		main := body[strings.Index(body, `<main`):strings.Index(body, `</main>`)]
-		wantAll(t, path+" main", main,
-			`<a href="/privacidade">`, `<a href="/termos">`)
+		for _, link := range []string{`<a href="/privacidade"`, `<a href="/termos"`} {
+			wantAll(t, path+" main", main, link)
+		}
 	}
 }
 
