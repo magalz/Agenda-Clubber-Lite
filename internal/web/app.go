@@ -39,6 +39,8 @@ type Limits struct {
 	Suggestions      *auth.Limiter // 60 per minute per IP
 	PasswordCheck    *auth.Limiter // 30 per minute per user
 	Requests         *auth.Limiter // 10 per hour per user: join requests, new collectives and renames
+
+	Confirm, Reset, Resend, ResendEmail, Forgot, ForgotEmail, ProfileEmail, ProfileEmailEmail *auth.Limiter
 }
 
 // NewApp builds an App from a validated configuration. It panics if the
