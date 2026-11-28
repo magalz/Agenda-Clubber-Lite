@@ -118,7 +118,7 @@ func (a *App) loginRejected(c *gin.Context, email, next string, f loginFailure) 
 }
 
 // passwordFailureKey is the key of the client's wrong passwords in
-// Limits.PasswordFailures, shared by the login and the password change.
+// Limits.PasswordFailures, shared by the login, the password change and the email change.
 func passwordFailureKey(c *gin.Context) string { return "pwfail:" + clientKey(c) }
 
 // passwordBlocked reports whether the client has given five wrong passwords in

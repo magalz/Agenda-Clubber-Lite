@@ -43,7 +43,7 @@ export MONGO_URI='mongodb://localhost:27017/?directConnection=true'
 go run ./cmd/agenda          # same as: go run ./cmd/agenda serve
 ```
 
-With `APP_ENV=dev`, `APP_ORIGIN` and `MONGO_URI` are the only required settings (`prod` also needs `SMTP_HOST`, `SMTP_USERNAME` and `SMTP_PASSWORD`); [Environment variables](#environment-variables) and [.env.example](.env.example) document the rest. The server creates the schema when it starts.
+With `APP_ENV=dev`, `APP_ORIGIN` and `MONGO_URI` are the only required settings (`prod` also needs `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD` and `TRUSTED_PROXY_CIDRS`); [Environment variables](#environment-variables) and [.env.example](.env.example) document the rest. The server creates the schema when it starts.
 
 ## Environment variables
 
@@ -51,15 +51,15 @@ The binary reads settings from the process environment only (it does not load `.
 
 | Variable | Default | Required / Scope | Behavior |
 |---|---|---|---|
-| `APP_ENV` | `prod` | Optional | Must be `dev` or `prod`. `dev` enables dev-only routes/commands and plain-HTTP cookies on localhost; `prod` enforces `Secure` cookies and authenticated TLS SMTP |
+| `APP_ENV` | `prod` | Optional | Must be `dev` or `prod`. The session cookie is `Secure` in both. `dev` switches to the text log handler and Gin debug mode, allows `MAIL_DROP_DIR`, does not require `SMTP_HOST` or `SMTP_USERNAME` and allows `seed-dev`; `prod` uses JSON logs, requires `SMTP_HOST`, `SMTP_USERNAME` and `TRUSTED_PROXY_CIDRS`, and refuses `MAIL_DROP_DIR` and `seed-dev` |
 | `APP_ORIGIN` | — | **Required** (`serve`) | Absolute `http://` or `https://` origin (lowercased, default port stripped, no path/query/trailing slash); used for `Origin` checks and absolute email links. `seed-dev` falls back to `http://localhost:8120` |
 | `APP_ADDR` | `:8120` | Optional | Listen address (`host:port`) for `serve`; `healthcheck` reads only `APP_ADDR` and probes `127.0.0.1:<port>/healthz` (refusing port `0`) |
 | `APP_TZ` | `America/Fortaleza` | Optional | IANA time zone (`time/tzdata` is embedded). `serve` and `seed-dev` reject unknown zones; controls displayed dates/times and sample event dates |
-| `TRUSTED_PROXY_CIDRS` | empty | Optional | Comma-separated CIDRs allowed to supply `CF-Connecting-IP` (the `cloudflared` peer IP as seen by the app). Empty trusts no proxy |
+| `TRUSTED_PROXY_CIDRS` | empty | **Required in `prod`** | Comma-separated CIDRs allowed to supply `CF-Connecting-IP` (the `cloudflared` peer IP as seen by the app). A single address is written with `/32` or `/128`, never bare. A prefix that covers every address (`/0`, or an IPv4-mapped one of 96 bits or fewer) is refused, and the error never echoes the value. Empty trusts no proxy (dev only) |
 | `MONGO_URI` | — | **Required, secret** | `mongodb://` URI (never `mongodb+srv://`) for a single-node replica set, with `directConnection=true` set once; redacted from logs and errors. Used by `serve`, `migrate`, `create-admin` and `seed-dev` |
 | `MONGO_DB` | `agenda` | Optional | Database name (1 to 38 chars: letters, digits, `_`, `-`). Used by `serve`, `migrate`, `create-admin` and `seed-dev` |
 | `SMTP_HOST` | empty (`.env.example`: `localhost`) | **Required in `prod`** | Outgoing mail relay host. In `dev` with neither `SMTP_HOST` nor `MAIL_DROP_DIR`, `serve` logs one warning, runs no outbox worker and leaves emails in the outbox |
-| `SMTP_PORT` | `587` (`.env.example`: `1025`) | Optional | SMTP port (`1..65535`). Port `587` uses mandatory STARTTLS when `SMTP_USERNAME` is set; port `465` uses implicit TLS |
+| `SMTP_PORT` | `587` (`.env.example`: `1025`) | Optional | SMTP port (`1..65535`). With `SMTP_USERNAME` set, TLS is mandatory: implicit TLS on port `465`, STARTTLS on every other port (`587` included) |
 | `SMTP_USERNAME` | empty | **Required in `prod`** | SMTP login (`AUTH PLAIN` with mandatory TLS). Empty in `dev` sends over plain SMTP with no login (e.g. Mailpit) |
 | `SMTP_PASSWORD` | empty | **Secret** (required when `SMTP_USERNAME` is set) | Read verbatim (spaces preserved) and redacted from logs; required by the SMTP sender whenever `SMTP_USERNAME` is non-empty |
 | `SMTP_FROM` | `IgnisDev <ignisdev@magalz.space>` | Optional | Sender `From` header used by both SMTP and `MAIL_DROP_DIR` `.eml` output |
@@ -134,11 +134,15 @@ The dev stack sends through Mailpit. Natively, with neither `SMTP_HOST` nor `MAI
 
 ## Accounts, profile and background jobs
 
-- **Sign-up and passwords**: new accounts confirm their email (`/confirmar`, 24h link) and wait for the Admin before signing in (`/entrar`). Passwords expire every 90 days; during the last 7 days an expiry banner links to `/senha/trocar`.
-- **Editar Perfil (`/perfil`)**: signed-in users can update their name, phone and WhatsApp flag, jump to `/senha/trocar`, or request an email change (`/perfil/email`). A 24h confirmation link goes to the new address while the old address stays active and receives a notice; `/confirmar-email` shows only a button on `GET` (so mail scanners do not consume tokens) and applies the change on `POST`. Requesting an address another account already uses sends the existing-account notice there without creating a token or revealing who owns it. Active sessions survive an email change.
+- **Sign-up and passwords**: new accounts confirm their email (`/confirmar`, 24h link) and wait for the Admin before signing in (`/entrar`). Passwords expire every 90 days; during the last 7 days an expiry banner links to `/senha/trocar`; the reset page (`/senha/redefinir`) shows the password checklist.
+- **Terms and privacy**: signing up requires ticking the acceptance of the Terms of Use; the account stores the time and the version accepted (`domain.CurrentTermsVersion`, `2026-12-01`), and `create-admin` and `seed-dev` store it too. The public pages `/privacidade` and `/termos` render one text each (the partials `legal-privacidade` and `legal-termos`, the only copy), and the footer links to both.
+- **Wrong passwords**: five wrong passwords from one client in 15 minutes (on login, `POST /senha/trocar` and the email-change request) block that client for the rest of the window, whatever the account; the account itself is never locked. `POST /senha/verificar` (the live password check) never charges the count.
+- **Rate limits**: in memory, one limiter per action, keyed by the client (an IPv4 address, or the /64 of an IPv6 one), by the user, or by an email hash. Per client: login, confirmations (`/confirmar`, `/confirmar-email`) and the reset form 10 per minute, suggestions 60 per minute, sign-up, resend of the confirmation, forgot password and profile email change 5 per hour each; per email hash: sign-up, resend, forgot password and profile email change 5 per hour each; per user: the live password check 30 per minute, and join requests, new collectives and renames 10 per hour. The emails the flows without login trigger (`POST /cadastro`, `/confirmar/reenviar`, `/senha/esqueci`) also share one site-wide budget of 100 per 24 hours, charged last. Argon2 runs at most 4 at a time. The limits reset when the process restarts, so the deployment is one instance ([ADR-004](docs/adr/ADR-004-process-local-rate-limiting-single-instance.md)).
+- **Editar Perfil (`/perfil`)**: signed-in users can update their name, phone and WhatsApp flag, jump to `/senha/trocar`, or request an email change (`/perfil/email`), which asks for the current password. The phone shows in the mask format. A 24h confirmation link goes to the new address while the old address stays active and receives a notice; `/confirmar-email` shows only a button on `GET` (so mail scanners do not consume tokens) and applies the change on `POST`. Requesting an address another account already uses sends the existing-account notice there without creating a token or revealing who owns it. The link is refused after a password change in between, and for an account that is no longer active. Active sessions survive an email change.
 - **Background jobs (`serve`)**:
-  - every hour: removes expired sessions and used or expired tokens;
-  - every 24 hours (running once at startup): sends one password-expiry reminder per password cycle during the 7-day warning window (`SendPasswordReminders`), and purges unconfirmed sign-ups (`pending_email`) older than 7 days together with any pending collectives they created (`PurgeUnconfirmedSignups`).
+  - every hour: removes expired sessions and used or expired tokens, and sent or given-up outbox emails older than 30 days;
+  - every 24 hours (running once at startup): sends one password-expiry reminder per password cycle during the 7-day warning window (`SendPasswordReminders`), and purges unconfirmed sign-ups (`pending_email`) older than 7 days together with any pending collectives they created (`PurgeUnconfirmedSignups`, which re-reads each account first and goes on after a failure);
+  - each job and each outbox message runs under a recover, so a panic is logged and does not stop the server; an email given up after its retries is logged at Error with `gave_up=true`. The database client gives up an operation after 10 seconds.
 
 ## Approvals
 
@@ -156,13 +160,15 @@ The rules:
 - A new collective needs only the Admin's approval.
 - Joining an existing collective needs two approvals, in any order: the Admin's and one Administrador's of that collective.
 - A rename takes effect at once; the Admin gets an email about it.
-- Every decision is in the history, and a decision about a person's request or account emails the person. Steps that are no decision about a request are only recorded: an Administrador's half of a join approval, a block or unblock of an account, a block of a collective's events, a freeze of its members and name, a promotion or a demotion.
+- Blocking an account also deletes its tokens. Every decision is in the history, and a decision about a person's request or account emails the person. Steps that are no decision about a request are only recorded: an Administrador's half of a join approval, a block or unblock of an account, a block of a collective's events, a freeze of its members and name, a promotion or a demotion.
 
 The pages:
 
 - `/admin`, for the Admin only, with `Fila` (what waits for a decision), `Contas`, `Coletivos` and `Histórico` (`/admin/historico`);
 - `/coletivos`, "Meus Coletivos": a person's collectives and requests, and where to ask to join one or to create one;
 - `/coletivo/<id>`, a collective's page for its Administradores: join requests, members and roles, the name. Anyone else (the Admin included) gets the same 404 as for a path that does not exist on both `GET` and `POST`, as does everyone while the collective is not approved.
+
+Deleting an account on a person's request is a manual procedure, section 6 of [production-operations.md](docs/playbooks/production-operations.md), until ACL-163.
 
 The rules live in `internal/approvals`; [AGENTS.md](AGENTS.md) records the decisions behind them.
 
@@ -191,11 +197,12 @@ The flows live in `internal/events`, and the styles and cities in `internal/cata
 
 ## Deploy
 
-Production target (the full operational deploy runbook lands with Phase 6):
+Production target. The step-by-step procedures are in [docs/playbooks/production-runbook.md](docs/playbooks/production-runbook.md) (first deploy) and [docs/playbooks/production-operations.md](docs/playbooks/production-operations.md) (backups, upgrades, rollback, day-to-day operations); the decisions behind them are in [ADR-006](docs/adr/ADR-006-production-deployment-backup-rollback.md):
 
 - **Host and containers**: an OCI ARM64 VM running a Podman Compose stack under `magalz-infra` with the app container ([deploy/Containerfile](deploy/Containerfile), pure Go / CGO-free cross-compiled for `arm64`) and an authenticated single-node replica set MongoDB on an internal network only (no public database port).
-- **Ingress**: published at `https://agendaclubber.magalz.space` via Cloudflare Tunnel, with the `cloudflared` peer IP/CIDR configured in `TRUSTED_PROXY_CIDRS` so `CF-Connecting-IP` is trusted for rate limiting and request logs, and Cloudflare access/login rules in front.
+- **Ingress**: published at `https://agendaclubber.magalz.space` via Cloudflare Tunnel, with the `cloudflared` peer IP/CIDR configured in `TRUSTED_PROXY_CIDRS` (required in production, as a CIDR such as `/32`) so `CF-Connecting-IP` is trusted for rate limiting and request logs. Cloudflare Access covers only `/admin`; the rest of the site is protected by the app's own login.
 - **Email**: SMTP2GO on port `587` with mandatory STARTTLS and authentication (`SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`), sending as `SMTP_FROM=IgnisDev <ignisdev@magalz.space>`.
+- **Image**: the golang image of `deploy/Containerfile` and the `toolchain` line of `go.mod` (`go1.27.4`) are bumped together by hand; Dependabot's docker entry proposes only the image digest. Dependabot also watches Go modules and GitHub Actions, but not `deploy/compose.dev.yml`. The CI `image` job builds both `linux/amd64` and `linux/arm64`.
 - **Healthcheck and bootstrap**: container health is probed against `/healthz` via `/app/agenda healthcheck` (configured in the compose stack or via `--format docker`, since OCI images ignore `Containerfile` `HEALTHCHECK`), and the initial admin account is bootstrapped with `/app/agenda create-admin`.
 
 ## Checks
@@ -208,7 +215,17 @@ go vet ./...
 go test -race -timeout 30m ./...
 ```
 
-Database tests need `MONGO_TEST_URI`, a single-node replica set URI with `directConnection=true`; without it they are skipped, and the packages still report `ok`. `-race` needs a C compiler; without one, run `go test ./...`. The database packages can run past Go's default 10-minute test timeout under `-race`, hence `-timeout 30m`; on Windows add `-p 4`.
+The browser tests, which drive headless Chrome through chromedp, sit behind a build tag and need Chrome and `MONGO_TEST_URI`; CI runs them in the `browser` job:
+
+```sh
+go test -tags=browser ./internal/browsertest/...
+```
+
+Database tests need `MONGO_TEST_URI`, a single-node replica set URI with `directConnection=true`; without it they are skipped locally (the packages still report `ok`), but they fail when `CI` is set. `-race` needs a C compiler; without one, run `go test ./...`. The database packages can run past Go's default 10-minute test timeout under `-race`, hence `-timeout 30m`; on Windows add `-p 4`.
+
+CI (`.github/workflows/ci.yml`) runs `test` (with `govulncheck@v1.10.0`), `browser`, `image` and `secret-scan`. The ruleset on `main` requires a pull request and those four checks, and forbids force-push and deletion.
+
+A dev database created before the account-lock fields were dropped can clear them with `db.users.updateMany({}, {$unset: {failed_logins: "", locked_until: ""}})` in `mongosh`, or be recreated with its volume.
 
 ---
 
