@@ -87,7 +87,7 @@ func TestLegalPagesHoldTheWholeText(t *testing.T) {
 			for _, caption := range p.tables {
 				wantAll(t, p.path, body, `aria-label="`+caption+`"`)
 			}
-			if got, want := strings.Count(body, `<th scope="col">`), strings.Count(body, "<th"); got != want {
+			if got, want := strings.Count(body, `<th scope="col">`), len(regexp.MustCompile(`<th[ >]`).FindAllString(body, -1)); got != want {
 				t.Errorf("%d of %d header cells have scope=col", got, want)
 			}
 			wantAll(t, p.path, body, `<a href="mailto:ignisdev@magalz.space">`)
