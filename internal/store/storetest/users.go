@@ -41,6 +41,8 @@ func RunUsers(t *testing.T, newStore NewStore) {
 				u.EmailVerifiedAt = ptr(at(time.Minute))
 				u.ApprovedAt = ptr(at(2 * time.Minute))
 				u.ApprovedBy = approver.ID
+				u.TermsAcceptedAt = ptr(at(3 * time.Minute))
+				u.TermsVersion = domain.CurrentTermsVersion
 			})
 			noErr(t, "create", e.r.Users.Create(e.ctx, &u))
 			if u.ID == "" || u.ID == "chosen-by-the-caller" {
@@ -55,6 +57,7 @@ func RunUsers(t *testing.T, newStore NewStore) {
 			u := newUser("ana", func(u *domain.User) {
 				u.PasswordChangedAt, u.CreatedAt, u.UpdatedAt = local, local, local
 				u.PasswordRemindedAt, u.EmailVerifiedAt, u.ApprovedAt = &local, &local, &local
+				u.TermsAcceptedAt, u.TermsVersion = &local, domain.CurrentTermsVersion
 			})
 			noErr(t, "create", e.r.Users.Create(e.ctx, &u))
 			got := e.getUser(u.ID)
@@ -64,6 +67,7 @@ func RunUsers(t *testing.T, newStore NewStore) {
 			wantUTC(t, "PasswordRemindedAt", got.PasswordRemindedAt, base)
 			wantUTC(t, "EmailVerifiedAt", got.EmailVerifiedAt, base)
 			wantUTC(t, "ApprovedAt", got.ApprovedAt, base)
+			wantUTC(t, "TermsAcceptedAt", got.TermsAcceptedAt, base)
 		}},
 		{"create gives each user its own ID", func(t *testing.T, e env) {
 			a, b := e.user("ana"), e.user("bia")

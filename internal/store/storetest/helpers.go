@@ -417,6 +417,7 @@ func normUser(u domain.User) domain.User {
 	u.PasswordRemindedAt = msPtr(u.PasswordRemindedAt)
 	u.EmailVerifiedAt = msPtr(u.EmailVerifiedAt)
 	u.ApprovedAt = msPtr(u.ApprovedAt)
+	u.TermsAcceptedAt = msPtr(u.TermsAcceptedAt)
 	u.CreatedAt = ms(u.CreatedAt)
 	u.UpdatedAt = ms(u.UpdatedAt)
 	return u

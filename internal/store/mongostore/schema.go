@@ -91,6 +91,8 @@ func specs() []collectionSpec {
 					"password_history":     bson.M{"bsonType": "array", "items": tString, "maxItems": 1},
 					"password_changed_at":  tDate,
 					"password_reminded_at": tDate,
+					"terms_accepted_at":    tDate,
+					"terms_version":        tString,
 					"status": tEnum(domain.UserStatusPendingEmail, domain.UserStatusPendingApproval,
 						domain.UserStatusActive, domain.UserStatusDisabled),
 					"is_admin":          tBool,

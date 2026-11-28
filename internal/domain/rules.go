@@ -233,6 +233,14 @@ func (u User) Validate() error {
 	if u.PasswordHash == "" {
 		e.Add("password_hash", MsgRequired)
 	}
+	switch {
+	case u.TermsAcceptedAt == nil && u.TermsVersion != "":
+		e.Add("terms_accepted_at", MsgRequired)
+	case u.TermsAcceptedAt != nil && u.TermsVersion == "":
+		e.Add("terms_version", MsgRequired)
+	case u.TermsAcceptedAt != nil:
+		e.AddIf("terms_version", TextProblem(u.TermsVersion, 1, TermsVersionMax, false))
+	}
 	return e.Err()
 }
 

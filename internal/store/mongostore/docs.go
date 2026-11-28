@@ -73,6 +73,8 @@ type userDoc struct {
 	PasswordHistory    []string       `bson:"password_history,omitempty"` // at most the previous hash
 	PasswordChangedAt  time.Time      `bson:"password_changed_at"`
 	PasswordRemindedAt *time.Time     `bson:"password_reminded_at,omitempty"`
+	TermsAcceptedAt    *time.Time     `bson:"terms_accepted_at,omitempty"`
+	TermsVersion       string         `bson:"terms_version,omitempty"`
 	Status             string         `bson:"status"`
 	IsAdmin            bool           `bson:"is_admin"`
 	EmailVerifiedAt    *time.Time     `bson:"email_verified_at,omitempty"`
@@ -93,6 +95,8 @@ func userToDoc(u domain.User, oid bson.ObjectID, approvedBy *bson.ObjectID) user
 		PasswordHash:       u.PasswordHash,
 		PasswordChangedAt:  u.PasswordChangedAt,
 		PasswordRemindedAt: u.PasswordRemindedAt,
+		TermsAcceptedAt:    u.TermsAcceptedAt,
+		TermsVersion:       u.TermsVersion,
 		Status:             string(u.Status),
 		IsAdmin:            u.IsAdmin,
 		EmailVerifiedAt:    u.EmailVerifiedAt,
@@ -113,6 +117,8 @@ func (d userDoc) user() domain.User {
 		PasswordHash:       d.PasswordHash,
 		PasswordChangedAt:  d.PasswordChangedAt,
 		PasswordRemindedAt: d.PasswordRemindedAt,
+		TermsAcceptedAt:    d.TermsAcceptedAt,
+		TermsVersion:       d.TermsVersion,
 		Status:             domain.UserStatus(d.Status),
 		IsAdmin:            d.IsAdmin,
 		EmailVerifiedAt:    d.EmailVerifiedAt,
