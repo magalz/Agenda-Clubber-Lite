@@ -1466,16 +1466,13 @@ func TestStartJobsPurgesUnconfirmedSignupsDaily(t *testing.T) {
 	logs := buf.String()
 	for _, want := range []string{
 		`level=INFO msg="daily: unconfirmed signups purged" count=2`,
-		`level=ERROR msg="daily: unconfirmed signups failed" err="purge boom"`,
+		// The purge goes on after a failed account and returns the count with
+		// the error, so the failed pass logs both (here it purged none).
+		`level=ERROR msg="daily: unconfirmed signups failed" count=0 err="purge boom"`,
 		`level=INFO msg="daily: unconfirmed signups purged" count=4`,
 	} {
 		if !strings.Contains(logs, want) {
 			t.Errorf("log = %q, want %q", logs, want)
-		}
-	}
-	for _, line := range strings.Split(logs, "\n") {
-		if strings.Contains(line, "unconfirmed signups failed") && strings.Contains(line, "count=") {
-			t.Errorf("the failed pass also logged a count: %q", line)
 		}
 	}
 	for _, leak := range []string{"@", "id=", "email=", "name="} {
