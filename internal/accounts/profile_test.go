@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -527,4 +528,141 @@ func TestPurgeUnconfirmedSignups(t *testing.T) {
 	if err != nil || purged != 0 {
 		t.Errorf("second purge = %d, %v; want 0, nil", purged, err)
 	}
+}
+
+// purgeSeam stands in for the store of PurgeUnconfirmedSignups so a test can
+// act between the listing of the stale accounts and each account's transaction.
+type purgeSeam struct {
+	domain.Store
+	afterList  func()          // runs once, right after the listing
+	failDelete map[string]bool // user IDs whose Users.Delete fails inside a transaction
+}
+
+type seamUsers struct {
+	domain.Users
+	seam *purgeSeam
+}
+
+func (u seamUsers) ListByStatusCreatedBefore(ctx context.Context, status domain.UserStatus, cutoff time.Time, limit int) ([]domain.User, error) {
+	list, err := u.Users.ListByStatusCreatedBefore(ctx, status, cutoff, limit)
+	if f := u.seam.afterList; f != nil {
+		u.seam.afterList = nil
+		f()
+	}
+	return list, err
+}
+
+type seamTxUsers struct {
+	domain.Users
+	fail map[string]bool
+}
+
+func (u seamTxUsers) Delete(ctx context.Context, id string) error {
+	if u.fail[id] {
+		return errors.New("injected delete failure")
+	}
+	return u.Users.Delete(ctx, id)
+}
+
+func (s *purgeSeam) Repos() domain.Repos {
+	r := s.Store.Repos()
+	r.Users = seamUsers{Users: r.Users, seam: s}
+	return r
+}
+
+func (s *purgeSeam) WithTx(ctx context.Context, fn func(context.Context, domain.Repos) error) error {
+	return s.Store.WithTx(ctx, func(ctx context.Context, r domain.Repos) error {
+		r.Users = seamTxUsers{Users: r.Users, fail: s.failDelete}
+		return fn(ctx, r)
+	})
+}
+
+// purgeStale inserts an unconfirmed account created at testNow plus offset.
+func purgeStale(t *testing.T, s domain.Store, email string, offset time.Duration) domain.User {
+	t.Helper()
+	return insertActiveUser(t, s, email, func(u *domain.User) {
+		u.Status = domain.UserStatusPendingEmail
+		u.EmailVerifiedAt = nil
+		u.CreatedAt = testNow.Add(offset)
+		u.UpdatedAt = u.CreatedAt
+	})
+}
+
+func TestPurgeUnconfirmedSignupsRereadsAccount(t *testing.T) {
+	purgeNow := testNow.Add(8 * 24 * time.Hour)
+
+	t.Run("confirmed after the listing", func(t *testing.T) {
+		s := newTestStore(t)
+		ctx := t.Context()
+		confirmed := purgeStale(t, s, "confirmou@example.com", 0)
+		kept := profileInsertCollective(t, s, "Casa Confirmada", confirmed, testNow)
+		profileMembership(t, s, confirmed, kept, testNow)
+		gone := purgeStale(t, s, "apagar@example.com", time.Minute)
+		seam := &purgeSeam{Store: s, afterList: func() {
+			if err := s.Repos().Users.SetStatus(ctx, confirmed.ID, domain.UserStatusPendingApproval, purgeNow); err != nil {
+				t.Errorf("confirm after listing: %v", err)
+			}
+		}}
+
+		purged, err := PurgeUnconfirmedSignups(ctx, seam, purgeNow)
+		if err != nil || purged != 1 {
+			t.Fatalf("purge = %d, %v; want 1, nil", purged, err)
+		}
+		if got, err := s.Repos().Users.ByID(ctx, confirmed.ID); err != nil || got.Status != domain.UserStatusPendingApproval {
+			t.Errorf("confirmed account = %+v, err %v; want it kept", got, err)
+		}
+		if _, err := s.Repos().Collectives.ByID(ctx, kept.ID); err != nil {
+			t.Errorf("confirmed account's pending collective: %v; want it kept", err)
+		}
+		if _, err := s.Repos().Users.ByID(ctx, gone.ID); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("stale account still exists: %v", err)
+		}
+	})
+
+	t.Run("deleted after the listing", func(t *testing.T) {
+		s := newTestStore(t)
+		ctx := t.Context()
+		vanished := purgeStale(t, s, "sumiu@example.com", 0)
+		next := purgeStale(t, s, "proximo@example.com", time.Minute)
+		seam := &purgeSeam{Store: s, afterList: func() {
+			if err := s.Repos().Users.Delete(ctx, vanished.ID); err != nil {
+				t.Errorf("delete after listing: %v", err)
+			}
+		}}
+
+		purged, err := PurgeUnconfirmedSignups(ctx, seam, purgeNow)
+		if err != nil || purged != 1 {
+			t.Fatalf("purge = %d, %v; want 1, nil", purged, err)
+		}
+		if _, err := s.Repos().Users.ByID(ctx, next.ID); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("next account still exists: %v", err)
+		}
+	})
+
+	t.Run("failure on one account", func(t *testing.T) {
+		s := newTestStore(t)
+		ctx := t.Context()
+		broken := purgeStale(t, s, "quebrado@example.com", 0)
+		brokenCollective := profileInsertCollective(t, s, "Casa Quebrada", broken, testNow)
+		profileMembership(t, s, broken, brokenCollective, testNow)
+		next := purgeStale(t, s, "seguinte@example.com", time.Minute)
+		seam := &purgeSeam{Store: s, failDelete: map[string]bool{broken.ID: true}}
+
+		purged, err := PurgeUnconfirmedSignups(ctx, seam, purgeNow)
+		if err == nil {
+			t.Error("err = nil, want the failure of the first account")
+		}
+		if purged != 1 {
+			t.Errorf("purged = %d, want 1", purged)
+		}
+		if _, err := s.Repos().Users.ByID(ctx, next.ID); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("next account still exists: %v", err)
+		}
+		if _, err := s.Repos().Users.ByID(ctx, broken.ID); err != nil {
+			t.Errorf("failed account: %v; want it kept (rolled back)", err)
+		}
+		if _, err := s.Repos().Collectives.ByID(ctx, brokenCollective.ID); err != nil {
+			t.Errorf("failed account's collective: %v; want it kept (rolled back)", err)
+		}
+	})
 }
