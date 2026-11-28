@@ -237,8 +237,8 @@ cd ~/agenda
 mkdir -p secrets
 openssl rand -base64 756 > secrets/mongo-keyfile
 # O container lê como o usuário 999. Em Podman rootless o dono precisa ser mapeado:
+chmod 0400 secrets/mongo-keyfile   # antes do chown: depois dele o arquivo deixa de ser seu
 podman unshare chown 999:999 secrets/mongo-keyfile
-chmod 0400 secrets/mongo-keyfile
 ```
 
 `não validado: conferir no primeiro deploy`: o `mongod` recusa um keyFile com permissão ampla ou de dono errado; se o Mongo cair na partida com erro de keyFile, o log diz qual dos dois é.
@@ -308,12 +308,12 @@ podman image inspect localhost/agenda:prod --format '{{.Architecture}}'   # arm6
 
 `não validado: conferir no primeiro deploy`. `--format docker` mantém o `HEALTHCHECK` da imagem como segunda rede de segurança; o compose já define o seu. Guarde a tag `:$REV`: o rollback usa as tags anteriores (ver [`production-operations.md`](production-operations.md)).
 
-Primeiro start completo (com o Mongo já pronto, seção 5):
+Primeiro start do app (com o Mongo já pronto, seção 5). O `cloudflared` só sobe na seção 7.1, quando o token do Tunnel existir; antes disso ele ficaria reiniciando sem token.
 
 ```sh
 cd ~/agenda
-podman compose -f compose.prod.yml up -d
-podman compose -f compose.prod.yml ps               # app, mongo e cloudflared: healthy / running
+podman compose -f compose.prod.yml up -d mongo app
+podman compose -f compose.prod.yml ps               # mongo e app: healthy / running
 podman compose -f compose.prod.yml logs app | head -20
 ```
 
@@ -326,7 +326,8 @@ Falhas conhecidas da partida (o app sai com código 1 e a mensagem nomeia a vari
 | `TRUSTED_PROXY_CIDRS: required with APP_ENV=prod` | variável vazia |
 | `MONGO_URI: must carry directConnection=true` | faltou a opção na URI |
 | `SMTP_HOST: required with APP_ENV=prod` / `SMTP_USERNAME: ...` | SMTP incompleto |
-| `database failed` | URI, usuário, `authSource` ou papéis errados (a mensagem não revela a causa por segurança) |
+| `database failed` com `cannot reach the MongoDB server` no campo `err` | host, usuário, senha ou `authSource` errados na `MONGO_URI` (o ping falha, `internal/store/mongostore/store.go`) |
+| `database failed` com `cannot create the database schema` no campo `err` | o usuário do app não tem o papel `dbAdmin` (`cmd/agenda/main.go`, seção 5.3) |
 
 ## 7. Cloudflare
 
@@ -334,7 +335,7 @@ Tudo no painel; `não validado: conferir no primeiro deploy` cada passo e cada n
 
 ### 7.1 Tunnel
 
-1. Zero Trust, Networks, Tunnels: criar um Tunnel do tipo `cloudflared`. Copie o token para `TUNNEL_TOKEN` em `.env.tunnel` (modo 0600) e reinicie o serviço: `podman compose -f compose.prod.yml up -d cloudflared`.
+1. Zero Trust, Networks, Tunnels: criar um Tunnel do tipo `cloudflared`. Copie o token para `TUNNEL_TOKEN` em `.env.tunnel` (modo 0600) e suba o serviço: `podman compose -f compose.prod.yml up -d --force-recreate cloudflared` (`não validado: conferir no primeiro deploy`; `--force-recreate` garante que o `env_file` novo seja lido).
 2. Public hostname: `agendaclubber.magalz.space`, serviço **`http://app:8120`** (HTTP simples: o TLS termina na borda e o trecho é interno ao compose).
 3. Confirme o tunnel como `Healthy` no painel e `curl -sS -o /dev/null -w '%{http_code}\n' https://agendaclubber.magalz.space/healthz` devolvendo `200`.
 
@@ -356,7 +357,7 @@ O app **não** envia `Strict-Transport-Security` (nenhum trecho de `internal/web
 
 ## 8. Primeiro Admin
 
-O `create-admin` lê a senha da **primeira linha do stdin** (nunca por argumento) e usa só as variáveis do Mongo (`cmd/agenda/admin.go`). A conta nasce ativa, com a senha já na política do app (8 a 128 caracteres, `internal/auth/password.go`). O app é distroless: o comando roda dentro do container, com `-T` para o stdin sem TTY.
+O `create-admin` lê a senha da **primeira linha do stdin** (nunca por argumento) e usa só as variáveis do Mongo (`cmd/agenda/admin.go`). A conta nasce ativa, com a senha já na política do app (8 a 128 caracteres, com letra maiúscula, minúscula, dígito e símbolo, e diferente do e-mail e da parte local dele; `internal/auth/password.go`, `CheckPolicy`). O app é distroless: o comando roda dentro do container, com `-T` para o stdin sem TTY.
 
 ```sh
 cd ~/agenda
@@ -379,7 +380,9 @@ Faça na ordem, de um computador fora da VM. Marque cada item.
 - [ ] Cabeçalhos: `curl -sI https://agendaclubber.magalz.space/entrar` mostra `Content-Security-Policy` (política do `AGENTS.md`, sem `unsafe-inline`) e `Strict-Transport-Security` (da borda, seção 7.4).
 - [ ] **`ip` dos logs.** De dois clientes com IPs públicos diferentes (o computador e um celular fora do Wi-Fi), abra `/entrar` e confira em `podman compose -f compose.prod.yml logs app | tail`: o campo `ip` de cada linha `request` é o IP **do cliente** e **varia** entre os dois, e não o `172.28.0.10` do `cloudflared`. Se aparecer sempre o IP do `cloudflared`, o `TRUSTED_PROXY_CIDRS` não cobre o peer ou o cabeçalho não chega (seção 3).
 - [ ] Login do Admin criado na seção 8 funciona; `/admin` pede o Access e depois abre.
-- [ ] **E-mail real.** Cadastre uma conta de teste com um e-mail seu; o e-mail de confirmação chega (caixa de entrada, não spam), o link abre `https://agendaclubber.magalz.space/confirmar...` e a conta fica pendente. Aprove-a em `/admin` e confira que o e-mail de decisão chega.
+- [ ] **Páginas legais.** `/privacidade` e `/termos` respondem `200` num navegador sem sessão, sem redirecionar para `/entrar` (rotas públicas em `internal/web/routes_legal.go`).
+- [ ] **E-mail real.** Cadastre uma conta de teste com um e-mail seu; o e-mail de confirmação chega (caixa de entrada, não spam) e o link abre `https://agendaclubber.magalz.space/confirmar...`. Clique no botão de confirmar: a conta fica pendente de aprovação. Aprove-a em `/admin` e confira que o e-mail de decisão chega.
+- [ ] **Login da conta de teste.** Depois da aprovação, entre em `/entrar` com a conta de teste (numa janela sem a sessão do Admin): o login funciona e o calendário abre.
 - [ ] Os links dos e-mails levam a `APP_ORIGIN`, sem passar por domínio de rastreamento do SMTP2GO.
 - [ ] Um POST com `Origin` diferente é recusado: `curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'Origin: https://exemplo.invalid' https://agendaclubber.magalz.space/entrar` devolve `403`.
 - [ ] `https://agendaclubber.magalz.space/healthz/` (barra final) devolve `404` (decisão do projeto, `internal/web/app.go`).
@@ -400,12 +403,13 @@ O app loga em JSON, um registro por requisição (`method`, `path` sem query, `s
 | `anonymous email budget spent` | Error | O orçamento de 100 e-mails por dia dos fluxos sem login acabou: possível abuso; olhe os `request` de `/cadastro`, `/senha/esqueci` e `/confirmar/reenviar` e o limite do mês (1.000). |
 | `email sending disabled: no SMTP_HOST or MAIL_DROP_DIR` | Warn | Não deve ocorrer em `prod` (a configuração recusa). Se ocorrer, ninguém recebe e-mail. |
 | `database failed`, `listen failed`, `shutdown failed`, `background jobs did not stop in time` | Error | Partida ou encerramento com problema. |
+| `mail: send failed, giving up` (campo `gave_up` = `true`; `internal/mail/worker.go`) | Error | Um e-mail foi descartado depois da última tentativa: a pessoa não recebeu a confirmação ou a redefinição. Confira o SMTP2GO (credenciais, cobrança, limite de envio) e avise a pessoa afetada. |
 | `panic recovered`, `job panicked` | Error | Bug: guarde o `stack` e abra um cartão. |
 | `daily: password reminders failed`, `daily: unconfirmed signups failed`, `cleanup: ... failed` | Error | Job diário ou limpeza falhando; repetido por dias, investigue. |
 | `request` com `status` 5xx ou com muitos 4xx seguidos | Info | Erro do app ou limite de taxa disparando. |
 | `daily: password reminders sent`, `daily: unconfirmed signups purged` | Info | Jobs diários rodando (os dois rodam na partida e a cada 24 h). |
 
-Um olhar diário rápido, enquanto o site é novo: `podman compose -f compose.prod.yml logs --since 24h app | grep -E '"level":"(ERROR|WARN)"'`.
+Um olhar diário rápido, enquanto o site é novo: `podman compose -f compose.prod.yml logs --since 24h app | grep -E '"level":"(ERROR|WARN)"'` (`não validado: conferir no primeiro deploy`: a opção `--since` depende do provedor de compose; sem ela, use `journalctl`).
 
 ## 11. Checklist final de go-live
 
