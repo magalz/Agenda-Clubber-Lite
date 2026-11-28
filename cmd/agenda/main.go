@@ -366,7 +366,8 @@ func dailyLoop(ctx context.Context, log *slog.Logger, store domain.Store, origin
 				return
 			}
 			if err != nil {
-				log.Error("daily: unconfirmed signups failed", "err", err)
+				// The purge goes on after a failed account, so it returns both.
+				log.Error("daily: unconfirmed signups failed", "count", purged, "err", err)
 			} else {
 				log.Info("daily: unconfirmed signups purged", "count", purged)
 			}
