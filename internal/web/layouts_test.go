@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/magalz/agenda-clubber-lite/internal/config"
+	webfs "github.com/magalz/agenda-clubber-lite/web"
 )
 
 // navItems are the sidebar entries in order: Nav key, label and target.
@@ -547,5 +549,32 @@ func TestCheckAndRadioInputsMeetThe24pxTarget(t *testing.T) {
 				t.Errorf(".check input %s = %q, want the pinned 1.5rem", prop, got)
 			}
 		})
+	}
+}
+
+// The stylesheet draws the "$ " prefix of every .label (.label::before), so a
+// literal one in a template shows it twice.
+func TestLabelTextHasNoLiteralPrefix(t *testing.T) {
+	label := regexp.MustCompile(`<[a-z0-9]+\s[^>]*\bclass="(?:[^"]*\s)?label(?:\s[^"]*)?"[^>]*>\s*\$`)
+	n := 0
+	err := fs.WalkDir(webfs.Templates, "templates", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		src, err := fs.ReadFile(webfs.Templates, path)
+		if err != nil {
+			return err
+		}
+		n++
+		for _, m := range label.FindAll(src, -1) {
+			t.Errorf("%s: label text starts with a literal prefix the stylesheet already draws: %s", path, m)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n == 0 {
+		t.Fatal("no templates walked")
 	}
 }
