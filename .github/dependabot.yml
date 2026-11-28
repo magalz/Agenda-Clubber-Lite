@@ -34,15 +34,8 @@ updates:
     commit-message:
       prefix: "chore(deps)"
 
-  # Images of deploy/compose.dev.yml (mongo, mailpit). The MongoDB digest is also
-  # pinned in .github/workflows/ci.yml and must stay equal; update both together.
-  - package-ecosystem: "docker-compose"
-    directory: "/deploy"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-      timezone: "America/Fortaleza"
-    open-pull-requests-limit: 5
-    commit-message:
-      prefix: "chore(deps)"
+  # deploy/compose.dev.yml (mongo, mailpit) is not watched on purpose. Its
+  # MongoDB image is pinned by digest with no tag, so an update would be
+  # proposed against `latest` (possibly a new major), and the same digest is
+  # pinned in .github/workflows/ci.yml, which Dependabot would leave behind.
+  # Update the two by hand, together.
