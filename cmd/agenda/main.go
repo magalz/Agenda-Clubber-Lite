@@ -40,7 +40,7 @@ commands:
   migrate         create or update the database schema (safe to run again)
   healthcheck     probe the running server's /healthz and exit 0 if it answers 200
   create-admin    create an active admin: --name, --email and --phone, password on stdin
-  seed-dev        fill a dev database with sample accounts and collectives (APP_ENV=dev, SEED_PASSWORD)
+  seed-dev        fill a dev database with sample accounts, collectives and events (APP_ENV=dev, SEED_PASSWORD)
 `
 )
 
