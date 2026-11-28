@@ -48,7 +48,20 @@ type Limits struct {
 	PasswordCheck     *auth.Limiter // 30 per minute per user
 	PasswordFailures  *auth.Limiter // 5 wrong passwords per 15 minutes per client: the login block
 	Requests          *auth.Limiter // 10 per hour per user: join requests, new collectives and renames
+	AnonymousMail     *auth.Limiter // 100 per 24 hours for the whole site: emails the flows without login trigger
 }
+
+// The budget of emails that the flows without login (sign-up, resend
+// confirmation, forgot password) may trigger, counted for the whole site. The
+// SMTP account is on a free plan of 1,000 emails a month, all of it available
+// to this site, so one day of abuse can cost at most a tenth of the month and
+// the operator sees it in the log before the rest is gone. The flows behind a
+// login (decisions, join requests, password reminders, the profile email
+// change) are not charged: only a signed-in person can trigger them.
+const (
+	anonymousMailBudget = 100
+	anonymousMailWindow = 24 * time.Hour
+)
 
 // NewApp builds an App from a validated configuration. It panics if the
 // embedded static or template tree cannot be read or parsed: both are compiled
@@ -102,6 +115,7 @@ func NewApp(cfg config.Config, log *slog.Logger, store domain.Store) *App {
 			PasswordCheck:     auth.NewLimiter(30, time.Minute),
 			PasswordFailures:  auth.NewLimiter(5, 15*time.Minute),
 			Requests:          auth.NewLimiter(10, time.Hour),
+			AnonymousMail:     auth.NewLimiter(anonymousMailBudget, anonymousMailWindow),
 		},
 	}
 }
