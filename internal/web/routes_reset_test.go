@@ -279,8 +279,8 @@ func TestResetGetShowsThePasswordFormWithoutTouchingTheStore(t *testing.T) {
 	body := confirmAssertPage(t, rec, http.StatusOK, "Nova senha",
 		`<form method="post" action="/senha/redefinir"`, `type="hidden" name="token" value="x"`,
 		`name="password"`, `name="password_confirm"`, `autocomplete="new-password"`, `id="password-checklist"`,
-		`data-rule="history"`, "[→] SALVAR NOVA SENHA")
-	if got, want := strings.Count(body, `class="checklist__item"`), len(passwordChecklist(true)); got != want {
+		`id="password-server-rules"`, "[→] SALVAR NOVA SENHA")
+	if got, want := strings.Count(body, `class="checklist__item"`), len(resetChecklist()); got != want {
 		t.Errorf("%d checklist items, want %d", got, want)
 	}
 	if strings.Contains(body, resetInvalidText) {

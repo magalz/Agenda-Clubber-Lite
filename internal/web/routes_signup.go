@@ -46,6 +46,20 @@ func passwordChecklist(withHistory bool) []passwordRule {
 	return list
 }
 
+// resetChecklist is the checklist of the reset page: passwordChecklist(false)
+// without the e-mail rule, which the page cannot tick (it has no e-mail field),
+// and without the history rule, which it has no endpoint to check. The server
+// checks both on the post and the page says so in a hint.
+func resetChecklist() []passwordRule {
+	var list []passwordRule
+	for _, r := range passwordChecklist(false) {
+		if r.Rule != string(auth.RuleNotEmail) {
+			list = append(list, r)
+		}
+	}
+	return list
+}
+
 // signupRoutes registers the signup pages and the collective suggestions (/cadastro, /cadastro/enviado, /coletivos/sugestoes).
 // public needs no session; authed requires one (see Router).
 func (a *App) signupRoutes(public, authed *gin.RouterGroup) {
