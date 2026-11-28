@@ -124,12 +124,13 @@ Funcionalidade: Ciclo de Vida de Contas e Política de Autenticação
     Então a sessão expira, é removida do banco e o cookie é limpo
 
   @BDD-01-14 @BDR-001 @BDR-002 @UAT-S4-05 @UAT-S4-06 @coberto @seguranca
-  Cenário: Bloqueio compartilhado de 5 tentativas por 15 minutos entre login, troca e verificação de senha
-    Dado que uma conta ativa está autenticada sem falhas acumuladas
-    Quando ocorrem 5 falhas combinadas de senha atual incorreta entre "POST /senha/trocar", "POST /senha/verificar" e "POST /entrar"
-    Então a conta é bloqueada por 15 minutos em "LockedUntil"
-    E tentativas durante o bloqueio retornam 429 em "/senha/trocar", "pending" sem Argon2 em "/senha/verificar" e 401 com mensagem genérica em "/entrar"
-    Mas erros de campo ou senha atual vazia nunca incrementam o contador de falhas
+  Cenário: Bloqueio por conexão após 5 senhas incorretas em 15 minutos, sem bloquear a conta
+    Dado que uma conexão (IPv4 ou prefixo /64 do IPv6) ainda não errou nenhuma senha
+    Quando ocorrem 5 senhas incorretas dessa conexão em "POST /entrar" e "POST /senha/trocar", em qualquer conta
+    Então a conexão é bloqueada por 15 minutos contados da primeira falha, e "FailedLogins" e "LockedUntil" da conta nunca mudam
+    E durante o bloqueio "/entrar" responde 401 com a mensagem genérica sem Argon2, mesmo com a senha correta, "/senha/trocar" responde 429 antes do Argon2 e "/senha/verificar" responde "pending" sem consultar a conta
+    E outra conexão entra normalmente na mesma conta, e um login bem-sucedido não zera a contagem
+    Mas "POST /senha/verificar", erros de campo e senha atual vazia nunca contam como senha incorreta
 
   @BDD-01-15 @BDR-002 @UAT-S4-03 @UAT-S4-04 @coberto @esperado @seguranca
   Cenário: Senha expirada após 90 dias restringe acesso até troca respeitando histórico das 2 últimas senhas

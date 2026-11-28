@@ -4,7 +4,7 @@ title: "Ciclo de Vida de Contas e Política de Autenticação"
 status: accepted
 date: 2026-11-26
 superseded_by: null
-issues: [ACL-126, ACL-127, ACL-41]
+issues: [ACL-126, ACL-127, ACL-41, ACL-146]
 scope: [internal/accounts, internal/auth, internal/domain, internal/web]
 ---
 
@@ -14,7 +14,7 @@ scope: [internal/accounts, internal/auth, internal/domain, internal/web]
 
 O Agenda Clubber Lite é um calendário fechado de coletivos e produtoras do Nordeste: nenhuma página de eventos é pública e toda pessoa precisa cadastrar-se, confirmar a posse do e-mail e passar pela aprovação do Admin antes de acessar o calendário. Como o sistema lida com credenciais pessoais, links de uso único enviados por e-mail e sessões persistentes, as regras de cadastro, confirmação, login, expiração/histórico de senhas, recuperação de acesso e limitação de taxa devem impedir enumeração de contas, ataques de força bruta, redirecionamento aberto e acúmulo de cadastros abandonados, mantendo clareza operacional em português (`pt-BR`).
 
-Decisões específicas do backlog SecOps sobre enumeração de coletivos no cadastro (`ACL-39`), bloqueio compartilhado na troca/verificação de senha (`ACL-43`) e saudação sem nome em `verify_email.tmpl` (`ACL-48`) estão registradas em `BDR-001` e não são duplicadas aqui.
+Decisões específicas do backlog SecOps sobre enumeração de coletivos no cadastro (`ACL-39`), bloqueio por conexão após senhas erradas (`ACL-43`, substituído por `ACL-146`) e saudação sem nome em `verify_email.tmpl` (`ACL-48`) estão registradas em `BDR-001` e não são duplicadas aqui.
 
 ## Regra Acordada
 
@@ -34,8 +34,8 @@ Decisões específicas do backlog SecOps sobre enumeração de coletivos no cada
 
 ### 3. Estados da Conta, Login e Redirecionamento Seguro (`GET/POST /entrar`, `POST /sair`)
 - **Ciclo de estados (`domain.UserStatus`):** o domínio define 4 estados válidos: `pending_email`, `pending_approval`, `active` e `disabled`. Contas recusadas na aprovação são excluídas do banco (não existe estado `rejected` armazenado), comportando-se como inexistentes no login.
-- **Revelação condicional e tempo constante:** `accounts.Login` só revela o estado da conta (`ErrLoginPendingEmail`, `ErrLoginPendingApproval`, `ErrLoginDisabled`) após a verificação positiva da senha. E-mail malformado, e-mail desconhecido e conta bloqueada executam `auth.DummyVerify` para manter tempo comparável.
-- **Bloqueio por tentativas erradas:** 5 senhas incorretas consecutivas (`LoginMaxFailures = 5`) bloqueiam a conta por 15 minutos (`LoginLockFor = 15 * time.Minute`). Na web, `ErrLoginFailed` e `ErrLoginLocked` exibem exatamente a mesma mensagem (`loginMsgRejected`) para não denunciar quais e-mails estão cadastrados. Login bem-sucedido em conta ativa zera `FailedLogins`.
+- **Revelação condicional e tempo constante:** `accounts.Login` só revela o estado da conta (`ErrLoginPendingEmail`, `ErrLoginPendingApproval`, `ErrLoginDisabled`) após a verificação positiva da senha. E-mail malformado e e-mail desconhecido executam `auth.DummyVerify` para manter tempo comparável. `accounts.Login` nunca grava a conta.
+- **Bloqueio por conexão após senhas erradas (`BDR-001` / `ACL-43`, substituído por `ACL-146` em 2026-11-28):** 5 senhas incorretas vindas de uma mesma `clientKey` (IPv4 ou prefixo /64 do IPv6) em 15 minutos, contados a partir da primeira falha, bloqueiam essa conexão em `POST /entrar` e `POST /senha/trocar`, qualquer que seja a conta tentada (`Limits.PasswordFailures`, chave `pwfail:`). Uma conta nunca é bloqueada por senhas erradas (`FailedLogins` e `LockedUntil` não mudam). Na web, a conexão bloqueada recebe exatamente a resposta de senha errada (401, `loginMsgRejected`, e-mail mantido no formulário, sem Argon2, mesmo com a senha certa), para não denunciar quais e-mails estão cadastrados. Login ou troca bem-sucedidos não zeram a contagem. Consequência aceita pelo PO: sem limite por conta contra ataque de muitos endereços.
 - **Senha expirada no login:** uma senha expirada não impede a autenticação; o usuário entra normalmente e o middleware `requireFreshPassword` redireciona qualquer rota autenticada para `/senha/trocar`, liberando apenas `/senha/trocar`, `/senha/verificar` e `/sair`.
 - **Proteção contra open redirect (`safeNext`):** o parâmetro `?next=` só é aceito quando começa com `/`, não começa com `//`, não contém `\` nem caracteres de controle (`< 0x20` ou `0x7f`) e faz parse sem esquema nem host; qualquer outro valor cai para `"/"`.
 
@@ -50,7 +50,7 @@ Decisões específicas do backlog SecOps sobre enumeração de coletivos no cada
 - **Hash criptográfico:** `argon2id` em formato PHC estrito (`m=19456` KiB, `t=2`, `p=1`, chave 32B, salt 16B). `parsePHC` impõe limites máximos (`m <= 65536`, `t <= 10`, `p <= 4`, salt `8..64`, chave `16..64`) e comparação em tempo constante (`subtle.ConstantTimeCompare`).
 - **Histórico de senhas:** impede reutilização das **2 últimas senhas** (`auth.HistorySize = 2`, mensagem `"diferente das 2 últimas senhas"`), verificado dentro da mesma transação de gravação.
 - **Expiração e lembretes:** senhas expiram em **90 dias** (`auth.MaxAge = 90 * 24 * time.Hour`). Nos últimos **7 dias** (`auth.WarnBefore = 7 * 24 * time.Hour`), `viewUser` exibe o banner de aviso e o job diário `SendPasswordReminders` envia **1 e-mail** (`TemplatePasswordExpiring`) por ciclo de senha, marcando `PasswordRemindedAt` na mesma transação; `Users.ChangePassword` limpa `PasswordRemindedAt` para o próximo ciclo.
-- **Troca autenticada (`POST /senha/trocar`):** valida campos antes de qualquer hash, verifica `current_password` (compartilhando o bloqueio de `BDR-001` / `ACL-43`), valida histórico, grava a nova senha e encerra todas as outras sessões mantendo apenas a atual (`auth.RevokeOtherSessions`).
+- **Troca autenticada (`POST /senha/trocar`):** valida campos antes de qualquer hash, verifica `current_password` (uma senha atual errada conta no bloqueio por conexão de `BDR-001` / `ACL-146`; conexão bloqueada recebe 429 antes do Argon2), valida histórico, grava a nova senha e encerra todas as outras sessões mantendo apenas a atual (`auth.RevokeOtherSessions`).
 
 ### 6. Recuperação de Senha (`GET/POST /senha/esqueci`, `GET/POST /senha/redefinir`)
 - **Solicitação (`RequestPasswordReset`):** envia `TemplatePasswordReset` com token `TokenPurposeResetPassword` válido por **1 hora** (`ResetTokenTTL = time.Hour`) apenas para contas `UserStatusActive`, aposentando links anteriores não usados. Para qualquer outro endereço, retorna `nil` e exibe a mesma tela de confirmação neutra.
@@ -68,6 +68,7 @@ Todos os limitadores usam janela fixa em memória (`auth.Limiter`) com teto de `
 | `EmailActionEmail` | 5 / hora | Hash do e-mail (`*-email:`) | `POST /confirmar/reenviar`, `POST /senha/esqueci`, `POST /perfil/email` |
 | `Suggestions` | 60 / minuto | IP (`suggestions:`) | `GET /coletivos/sugestoes` |
 | `PasswordCheck` | 30 / minuto | Usuário (`change:`, `check:`) | `POST /senha/trocar`, `POST /senha/verificar` |
+| `PasswordFailures` | 5 / 15 minutos | `clientKey`: IPv4 ou /64 do IPv6 (`pwfail:`) | `POST /entrar`, `POST /senha/trocar` (conta só senhas erradas; `POST /senha/verificar` só consulta o bloqueio, sem contar) |
 | `Requests` | 10 / hora | Usuário (`request:`) | `POST /coletivos/entrar`, `POST /coletivos/novo`, `POST /coletivo/:id/nome` |
 
 ## Exceções e Casos de Borda
@@ -88,11 +89,11 @@ Todos os limitadores usam janela fixa em memória (`auth.Limiter`) com teto de `
   - `internal/auth/password_test.go`: `TestPolicyConstants`, `TestRulesOrder`, `TestRuleLabels`, `TestCheckPolicy`, `TestHashPasswordFormat`, `TestVerifyPassword`, `TestVerifyPasswordRejectsBadHashes`, `TestMatchesAny`, `TestDummyVerifyDoesTheWorkOfAVerify`, `TestPasswordExpired`, `TestDaysUntilExpiry`, `TestExpiryWarning`
   - `internal/auth/session_test.go`: `TestSessionConstants`, `TestStartSessionStoresOnlyTheHash`, `TestStartSessionCleansTheUserAgent`, `TestResolveSessionIdleExpiry`, `TestResolveSessionMaxLifetimeEvenWhenStoredExpiryIsLater`, `TestResolveSessionWritesAtMostEveryFiveMinutes`, `TestResolveSessionSlideNeverPassesThirtyDays`, `TestRevokeOtherSessionsKeepsExactlyOne`, `TestMalformedCookieValueNeverReachesTheStore`
   - `internal/auth/token_test.go`: `TestNewTokenRoundTrip`, `TestNewTokenDistinct`, `TestHashTokenRejectsMalformed`
-  - `internal/auth/limiter_test.go`: `TestLimiterStopsAtTheLimit`, `TestLimiterWindowStartsAtTheFirstHitAndDoesNotSlide`, `TestLimiterSweepsEndedWindows`, `TestLimiterFailsClosedForNewKeysAtTheCap`
+  - `internal/auth/limiter_test.go`: `TestLimiterStopsAtTheLimit`, `TestLimiterWindowStartsAtTheFirstHitAndDoesNotSlide`, `TestLimiterBlockedAsksWithoutCharging`, `TestLimiterSweepsEndedWindows`, `TestLimiterFailsClosedForNewKeysAtTheCap`
 - **Serviços de conta (`internal/accounts`):**
   - `internal/accounts/signup_test.go`: `TestSignupNewCollectiveAsOwner`, `TestSignupJoinsApprovedCollectiveByID`, `TestSignupTypedNameJoinsApprovedCollective`, `TestSignupCollectiveErrorsDoNotDependOnTheEmail`, `TestSignupExistingEmail`, `TestSignupEmailTakenRace`, `TestSignupSerializesWithAFreeze`, `TestValidateSignup`
   - `internal/accounts/confirm_test.go`: `TestConfirmEmail`, `TestConfirmEmailMalformedTokenNeverReachesTheStore`, `TestConfirmEmailRollsBackWhenTheAccountIsNotPendingEmail`, `TestResendConfirmationIssuesANewLink`, `TestResendConfirmationTokenLifetime`, `TestResendConfirmationSaysNothingForOtherAccounts`
-  - `internal/accounts/login_test.go`: `TestLoginActiveUser`, `TestLoginNormalizesTheEmail`, `TestLoginUnknownOrMalformedEmail`, `TestLoginLocksAfterFiveWrongPasswords`, `TestLoginRevealsStatusOnlyWithTheRightPassword`, `TestLoginMalformedStoredHashIsAServerError`
+  - `internal/accounts/login_test.go`: `TestLoginActiveUser`, `TestLoginNormalizesTheEmail`, `TestLoginUnknownOrMalformedEmail`, `TestLoginNeverLocksTheAccount`, `TestLoginIgnoresAStoredLock`, `TestLoginRevealsStatusOnlyWithTheRightPassword`, `TestLoginMalformedStoredHashIsAServerError`
   - `internal/accounts/password_test.go`: `TestChangePasswordSetsThePasswordAndEndsTheOtherSessions`, `TestChangePasswordRefusesAPasswordUsedLately`, `TestChangePasswordMalformedKeepSessionKeepsNone`, `TestSendPasswordRemindersMailsOneNoticeForAnExpiringPassword`, `TestSendPasswordRemindersSkipsUsersAlreadyRemindedThisCycle`, `TestSendPasswordRemindersSendsAgainAfterChangePassword`, `TestSendPasswordRemindersIgnoresPasswordsOutsideTheWarningWindow`
   - `internal/accounts/reset_test.go`: `TestRequestPasswordResetMailsALinkThatResetsThePassword`, `TestResetLinkLivesForOneHour`, `TestRequestPasswordResetIgnoresEveryOtherAddress`, `TestRequestPasswordResetRetiresTheEarlierLink`, `TestResetPasswordFieldErrorsLeaveTheLinkUsable`, `TestResetPasswordRefusesAnAccountThatIsNotActive`, `TestResetPasswordEndsEverySessionAndUnlocksTheAccount`, `TestResetPasswordHashesOnlyForAWorkingLink`
   - `internal/accounts/profile_test.go`: `TestPurgeUnconfirmedSignups`
@@ -100,7 +101,7 @@ Todos os limitadores usam janela fixa em memória (`auth.Limiter`) com teto de `
   - `internal/web/auth_test.go`: `TestLoadSession`, `TestRequireAuth`, `TestRequireFreshPassword`, `TestSignIn`, `TestSignOut`, `TestSafeNext`, `TestNewAppLimits`
   - `internal/web/routes_signup_test.go`: `TestSignupCreatesAnAccount`, `TestSignupWithARegisteredEmailLooksTheSame`, `TestSignupRateLimitPerIP`, `TestSignupRateLimitPerEmail`, `TestSignupInvalidPostsDoNotSpendEmailBudget`, `TestSignupIPAndEmailLimitersAreIsolated`
   - `internal/web/routes_confirm_test.go`: `TestConfirmGetShowsTheButtonWithoutTouchingTheStore`, `TestConfirmGetDoesNotConsumeTheToken`, `TestConfirmPostConfirmsTheAccountAndNotifiesTheAdmins`, `TestConfirmResendAnswersTheSameForEveryAddress`, `TestConfirmResendRefusedIPDoesNotSpendTheEmailBudget`
-  - `internal/web/routes_login_test.go`: `TestLoginSuccess`, `TestLoginSuccessGoesToASafeNextOnly`, `TestLoginSuccessRotatesTheSession`, `TestLoginWithAnExpiredPasswordStillSignsIn`, `TestLoginDoesNotRevealTheStatusWithoutThePassword`, `TestLoginLocksTheAccountAfterFiveWrongPasswords`, `TestLoginAnswersTheSameForARegisteredAndAnUnknownEmail`, `TestLoginRateLimit`, `TestLogoutEndsTheSession`
+  - `internal/web/routes_login_test.go`: `TestLoginSuccess`, `TestLoginSuccessGoesToASafeNextOnly`, `TestLoginSuccessRotatesTheSession`, `TestLoginWithAnExpiredPasswordStillSignsIn`, `TestLoginDoesNotRevealTheStatusWithoutThePassword`, `TestLoginIgnoresAStoredLock`, `TestLoginBlocksTheClientAfterFiveWrongPasswords`, `TestLoginSuccessDoesNotResetTheFailures`, `TestLoginBlockIsPerIPv6Prefix`, `TestLoginAnswersTheSameForARegisteredAndAnUnknownEmail`, `TestLoginRateLimit`, `TestLogoutEndsTheSession`
   - `internal/web/routes_password_test.go`: `TestPasswordChangeSetsThePasswordAndEndsTheOtherSessions`, `TestPasswordChangeLetsAnExpiredPasswordThrough`, `TestPasswordChangeIsLimitedPerAccount`, `TestPasswordVerifyIsLimitedPerAccount`
   - `internal/web/routes_reset_test.go`: `TestResetForgotAnswersTheSameForEveryAddress`, `TestResetGetDoesNotConsumeTheToken`, `TestResetPostChangesThePasswordAndEndsEverySession`, `TestResetPostFieldErrorsKeepTheLinkUsable`, `TestResetFlowKeepsTheTokenTheAddressAndThePasswordOutOfTheLogs`
 - **Cobertura BDD / UAT:** `@BDD-01-01` a `@BDD-01-18`, `UAT-S1` a `UAT-S4`.
