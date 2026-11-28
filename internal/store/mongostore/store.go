@@ -29,6 +29,12 @@ import (
 // default of 30.
 const serverSelectionTimeout = 10 * time.Second
 
+// operationTimeout is the client-side deadline of one database operation (the
+// driver's SetTimeout), applied only to a call whose context has none: a context
+// that already has a deadline keeps it. It bounds a stalled server, which would
+// otherwise hold a request, its goroutine and its pooled connection forever.
+const operationTimeout = 10 * time.Second
+
 var _ domain.Store = (*Store)(nil)
 
 // Store is a domain.Store on one MongoDB database.
@@ -44,12 +50,17 @@ type Store struct {
 // returns the store of database dbName. It does not create anything: call
 // EnsureSchema for that.
 func Open(ctx context.Context, uri, dbName string) (*Store, error) {
+	return open(ctx, uri, dbName, operationTimeout)
+}
+
+func open(ctx context.Context, uri, dbName string, timeout time.Duration) (*Store, error) {
 	if dbName == "" {
 		return nil, errors.New("mongostore: the database name is empty")
 	}
 	client, err := mongo.Connect(options.Client().
 		ApplyURI(uri).
 		SetServerSelectionTimeout(serverSelectionTimeout).
+		SetTimeout(timeout).
 		SetReadConcern(readconcern.Majority()).
 		SetWriteConcern(writeconcern.Majority()))
 	if err != nil {
