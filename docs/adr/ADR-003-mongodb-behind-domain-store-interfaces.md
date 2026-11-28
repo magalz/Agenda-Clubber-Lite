@@ -11,7 +11,7 @@ scope: [internal/domain, internal/store/mongostore, internal/store/storetest, in
 # ADR-003: MongoDB Single-Node Replica Set Behind Domain Store Interfaces
 
 ## Context
-The project started on SQLite (Phase 1, card ACL-1: `ca75edb` opened SQLite with pragmas, embedded migrations and a backup command) and moved to MongoDB in Phase 1.5 (card ACL-15). The platform switch of ACL-17 is `39cda45`, and `298244b` removed the SQLite store, `migrate` and `backup`. The decision is recorded here because the pieces that make it work are spread over the code and a few bullets of `AGENTS.md`, and a maintainer who breaks one of them gets a failure far from the cause (an orphan row, a refused start, a lost update).
+The project started on SQLite (Phase 1, ACL-1; `ca75edb`, ACL-12: opened SQLite with pragmas, embedded migrations and a backup command) and moved to MongoDB in Phase 1.5 (card ACL-15). The platform switch of ACL-17 is `39cda45`, and `298244b` removed the SQLite store, `migrate` and `backup`. The decision is recorded here because the pieces that make it work are spread over the code and a few bullets of `AGENTS.md`, and a maintainer who breaks one of them gets a failure far from the cause (an orphan row, a refused start, a lost update).
 
 ## Options Considered
 1. **SQLite (the starting point):** zero operations and one file, but it was replaced in Phase 1.5; the git history above is the record of that move.

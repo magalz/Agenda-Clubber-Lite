@@ -50,8 +50,8 @@ Rate limits live in memory in each process, and the deployment is exactly one ap
 - **Accepted risks** (from BDR-001, BDR-002 and ADR-002, not new ones):
   - there is no per-account limit against a password attack from many addresses (product-owner decision of 2026-11-28);
   - an attacker who spends the global mail budget also stops legitimate sign-ups, resends and resets for the rest of the window, which trades availability for a ceiling on SMTP cost; the Error log line `anonymous email budget spent` is the signal to act;
-  - a client behind carrier-grade NAT shares an IPv4 key with its neighbors, and a login block hits all of them;
   - counters vanish at restart.
+- **Not a recorded acceptance:** because `clientKey` (`internal/web/client_key.go`) keys by the IPv4 address, clients that share one public address (for example behind carrier-grade NAT) share a limiter key, and a login block or a budget hit applies to all of them. No BDR or ADR records the product owner accepting this; it is a consequence of the keying, listed here for review.
 - **Switching later:** a second instance, or a restart-proof counter, needs the limiters behind a small interface with a shared backend, and the daily jobs under a lock or a single owner. `Limits` is the one place that builds the limiters.
 
 ## Verification & Links
