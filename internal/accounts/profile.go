@@ -195,29 +195,57 @@ func ConfirmEmailChange(ctx context.Context, store domain.Store, rawToken string
 // deleted in its own transaction, together with the pending collectives it
 // created and whose membership is still pending, the way an account rejection
 // removes them. Nothing is audited or emailed: the address was never confirmed.
+// The listing is made outside any transaction, so each account's transaction
+// reads the account again first and skips it (not counted, not an error) when it
+// no longer exists or is no longer pending email confirmation: the person may
+// have confirmed, or another path may have removed it, since the listing.
 // The count is of accounts deleted by this call; a second call purges nothing.
+// A failure on one account rolls that account back and does not stop the others:
+// the failures come back joined (errors.Join) after the count, which is of the
+// accounts purged despite them. A cancelled ctx stops the loop.
 func PurgeUnconfirmedSignups(ctx context.Context, store domain.Store, now time.Time) (purged int, err error) {
 	cutoff := now.Add(-7 * 24 * time.Hour)
 	stale, err := store.Repos().Users.ListByStatusCreatedBefore(ctx, domain.UserStatusPendingEmail, cutoff, domain.ListLimitMax)
 	if err != nil {
 		return 0, fmt.Errorf("accounts: purge unconfirmed signups: list accounts: %w", err)
 	}
+	var failures []error
 	for _, u := range stale {
+		if ctx.Err() != nil {
+			failures = append(failures, ctx.Err())
+			break
+		}
+		deleted := false
 		txErr := store.WithTx(ctx, func(ctx context.Context, r domain.Repos) error {
+			deleted = false // the callback may run again on a retry
+			cur, err := r.Users.ByID(ctx, u.ID)
+			if errors.Is(err, domain.ErrNotFound) {
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("accounts: purge unconfirmed signups: find user: %w", err)
+			}
+			if cur.Status != domain.UserStatusPendingEmail {
+				return nil
+			}
 			if err := profileDeleteOwnCollectives(ctx, r, u.ID); err != nil {
 				return err
 			}
 			if err := r.Users.Delete(ctx, u.ID); err != nil {
 				return fmt.Errorf("accounts: purge unconfirmed signups: delete user: %w", err)
 			}
+			deleted = true
 			return nil
 		})
 		if txErr != nil {
-			return purged, txErr
+			failures = append(failures, txErr)
+			continue
 		}
-		purged++
+		if deleted {
+			purged++
+		}
 	}
-	return purged, nil
+	return purged, errors.Join(failures...)
 }
 
 // profileDeleteOwnCollectives deletes the pending collectives the account
