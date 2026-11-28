@@ -97,3 +97,12 @@ Funcionalidade: Segurança Web, Progressive Enhancement, Interatividade e Acessi
     Quando uma requisição chega de um peer fora da sub-rede enviando "CF-Connecting-IP: 203.0.113.10"
     Então o servidor ignora o cabeçalho falsificado e usa o IP real do peer para logs e rate limiting
     Mas quando a requisição chega de um proxy dentro de "TRUSTED_PROXY_CIDRS", o valor de "CF-Connecting-IP" é aceito
+
+  @BDD-06-12 @BDR-007 @coberto @seguranca @acessibilidade
+  Cenário: Aviso de Privacidade e Termos de Uso são páginas públicas com texto único e links no rodapé
+    Dado uma pessoa sem sessão e o servidor com os partials "legal-privacidade" e "legal-termos"
+    Quando ela solicita "GET /privacidade" e "GET /termos"
+    Então ambas respondem "200" com a CSP estrita, o título terminando em "· AGENDA CLUBBER" e o texto completo, com a data "1º de dezembro de 2026", a razão social, o CNPJ e todas as tabelas
+    E "GET /privacidade/" responde "404" e os demais métodos respondem como em qualquer página pública
+    E o rodapé de toda página e as páginas de login e de cadastro trazem links para "/privacidade" e "/termos"
+    E os partials não têm "style=", "on*=" nem "<script>", e o link externo da ANPD usa "rel='noopener noreferrer nofollow'" e "target='_blank'"

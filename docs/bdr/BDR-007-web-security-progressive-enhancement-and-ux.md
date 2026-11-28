@@ -4,7 +4,7 @@ title: "Segurança Web, Progressive Enhancement, Interatividade e Acessibilidade
 status: accepted
 date: 2026-11-26
 superseded_by: null
-issues: [ACL-126, ACL-127]
+issues: [ACL-126, ACL-127, ACL-158]
 scope: [internal/web, web/static/js/app.js, web/static/css, web/templates]
 ---
 
@@ -29,6 +29,10 @@ O Agenda Clubber Lite é uma aplicação auto-hospedada sem etapa de build front
   - `RedirectTrailingSlash = false` no Gin: caminhos com barra final (ex.: `/healthz/`) respondem **404**, pois o redirect interno do Gin contornaria os cabeçalhos de segurança.
 - **IP do cliente:** configurado via `r.SetTrustedProxies(TRUSTED_PROXY_CIDRS)` e `r.RemoteIPHeaders = []string{"CF-Connecting-IP"}`. `TrustedPlatform` nunca é definido.
 - **Links externos de dados de usuário:** aceitam apenas `http`/`https` (`domain.TicketURLProblem` / `ticketHref`) e são renderizados com `rel="noopener noreferrer nofollow ugc"` e `target="_blank"`.
+- **Páginas jurídicas públicas (ACL-158):** `GET /privacidade` (Aviso de Privacidade) e `GET /termos` (Termos de Uso) respondem **200** sem sessão (e também com sessão), no layout `auth`, com os cabeçalhos e a CSP de sempre, sem barra final (`/privacidade/` é **404**) e como somente leitura (só `GET`; os demais métodos respondem como em qualquer página pública). O título termina com `· AGENDA CLUBBER`.
+  - **Fonte única do texto:** cada documento é um partial estático (`web/templates/partials/legal-privacidade.html`, `legal-termos.html`), incluído pela respectiva página e reutilizável pelo formulário de cadastro; o texto não é copiado para outro lugar, não vem de Markdown em runtime e não usa `template.HTML`. O partial não tem `style=`, `on*=` nem `<script>`.
+  - **Marcação:** tabelas reais (`thead`, `th scope="col"`, `aria-label`), e-mails como `mailto:`, links do próprio site relativos e o link externo da ANPD com `rel="noopener noreferrer nofollow"` e `target="_blank"`. Funciona sem JavaScript; no celular a tabela rola dentro do próprio contêiner (`.legal__table-wrap`), nunca a página.
+  - **Links:** o rodapé de toda página traz `privacidade` e `termos`; as páginas de login e de cadastro têm uma linha de texto com os dois links junto ao botão (sem caixa de aceite).
 - **Arquivos estáticos:** `Assets` usa allowlist exata de caminhos embutidos (`web/embed.go`); `asset "path"` em template entra em pânico para nomes desconhecidos.
 
 ### 2. Progressive Enhancement (Sem JavaScript) e Contrato HTMX
@@ -91,6 +95,8 @@ O Agenda Clubber Lite é uma aplicação auto-hospedada sem etapa de build front
   - `internal/web/event_dynamic_test.go`: `TestDynWrapsTheFormAndThePanel`, `TestDynMarkup`, `TestDynRefusedFormKeepsTheHooks`, `TestDynComponentMembers`, `TestDynScriptTalksToTheRoutes`, `TestDynRoutesAnswerTheScript`
   - `internal/web/signup_ui_test.go`: `TestSignupUIMarkup`, `TestSignupUIScript`, `TestSignupSuggestionRedirect`
   - `internal/web/routes_options_test.go`: `TestOptionsCities`, `TestOptionsSubstyles`, `TestOptionsFragment`, `TestOptionsFormListsAreTheServedLists`
+- **Páginas jurídicas públicas (`internal/web`):**
+  - `internal/web/routes_legal_test.go`: `TestLegalPagesArePublic`, `TestLegalPagesHoldTheWholeText`, `TestLegalPagesDoNotAcceptOtherWaysIn`, `TestLegalPagesAreOpenToASignedInPerson`, `TestFooterLinksToTheLegalPages`, `TestLoginAndSignupPagesLinkBothDocuments`, `TestLegalPartialsHaveNoInlineStyleOrHandlers`, `TestLegalPagesLinkTheRegulatorSafely`
 - **Concorrência do calendário e allowlists de avisos (`internal/web`):**
   - `internal/web/calendar_ui_test.go`: `TestCuiSheetSitsOutsideTheMonthWithOnlyTheCloseButtonInTheBar`, `TestCuiMonthSwapsIntoAStableSlot`, `TestCuiChipsStayPlainLinks`, `TestCuiFilterButtonStaysForThePlainForm`, `TestCuiAlpineAttributesNameMembersOfCalendarPage`, `TestCuiEveryKindOfRequestNamesASourceOfItsOwn`, `TestCuiMonthChangesAreBuiltFromTheNewestAddress`, `TestCuiRequestsOfAKindRunOneAtATimeAndTheNewestWins`, `TestCuiSlideAndFocusAreSettledWhenTheAnswerComes`, `TestCuiScriptHandlesTheKeysAndTheBreakpoints`, `TestCuiNoInlineScriptOrStyle`, `TestCuiCityOfTheOldStateIsDropped`, `TestCuiPopStateTakesOnlyValuesThePageOffers`, `TestCuiSheetIsCheckedAtSwapTimeNotAtRequestTime`, `TestCuiAddMonthsReturnsNullForAnUnbuildableDay`, `TestCuiMonthBarHandsAnInvalidMonthToThePlainLink`
   - `internal/web/routes_calendar_test.go`: `TestCalendarNotice`
@@ -100,4 +106,4 @@ O Agenda Clubber Lite é uma aplicação auto-hospedada sem etapa de build front
   - `internal/web/routes_collective_test.go`: `TestColetivoNoticeCodes`
   - `internal/web/routes_collectives_test.go`: `TestColetivosMessageCodes`
   - `internal/web/routes_profile_test.go`: `TestProfileNoticesComeFromTheFixedTable`
-- **Cobertura BDD / UAT:** `@BDD-06-01` a `@BDD-06-11`, `UAT-S0-01` a `UAT-S0-08`, `UAT-S11-01` a `UAT-S11-05`.
+- **Cobertura BDD / UAT:** `@BDD-06-01` a `@BDD-06-12`, `UAT-S0-01` a `UAT-S0-08`, `UAT-S11-01` a `UAT-S11-05`.
