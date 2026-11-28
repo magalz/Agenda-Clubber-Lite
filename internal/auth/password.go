@@ -170,8 +170,9 @@ var argon2Key = argon2.IDKey
 var hashSlots = make(chan struct{}, maxConcurrentHashes)
 
 // idKey runs argon2Key inside the semaphore. Every Argon2 computation of the
-// package goes through it. The wait has no context: the HTTP server's own
-// timeouts already bound it, and a context would change every caller.
+// package goes through it. The wait takes no context, which would change every
+// caller: a caller whose client has gone still waits its turn and hashes. What
+// bounds the queue is the rate limiting in front of every caller.
 func idKey(password, salt []byte, time, memory uint32, threads uint8, keyLen uint32) []byte {
 	hashSlots <- struct{}{}
 	defer func() { <-hashSlots }()
