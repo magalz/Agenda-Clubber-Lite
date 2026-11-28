@@ -55,9 +55,9 @@ func UpdateProfile(ctx context.Context, store domain.Store, actor domain.User, n
 // hash. An empty password is a domain.FieldErrors with the key
 // "current_password"; a wrong one is the same field error joined with
 // ErrWrongCurrentPassword (the shape ChangePassword uses), so the web layer can
-// charge the client. Either way nothing is written or mailed. Nothing about the account changes until the link
-// is followed; the token carries the new address, and Create retires an older
-// unused change_email token of the account.
+// charge the client. Either way nothing is written or mailed. Nothing about
+// the account changes until the link is followed; the token carries the new
+// address, and Create retires an older unused change_email token of the account.
 //
 // An address the account already uses is a domain.FieldErrors with the key
 // "email". An address another account uses gets only that account's
@@ -65,7 +65,6 @@ func UpdateProfile(ctx context.Context, store domain.Store, actor domain.User, n
 // tell the person whether the address was free. Any other error is a server
 // error. origin is the site address (APP_ORIGIN) the link starts with.
 func RequestEmailChange(ctx context.Context, store domain.Store, origin string, actor domain.User, newEmail, currentPassword string, now time.Time) error {
-
 	email, err := domain.NormalizeEmail(newEmail)
 	if err != nil {
 		return err

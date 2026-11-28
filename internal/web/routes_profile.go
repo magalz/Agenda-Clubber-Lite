@@ -139,22 +139,19 @@ func (a *App) profileEmailSubmit(c *gin.Context) {
 		c.String(http.StatusBadRequest, "requisição inválida")
 		return
 	}
+	// Like /senha/trocar: a client blocked by wrong passwords is refused before
+	// any Argon2 work, and each wrong password charges the client one failure.
 	alert := ""
-	if !allowed {
+	switch {
+	case !allowed:
 		alert = msgTooMany
+	case a.passwordBlocked(c):
+		alert = changeMsgLocked
 	}
 	data := a.profileData(c, u, "", alert)
 	data.Form.Set("email", form.Get("email"))
-	if !allowed {
+	if alert != "" {
 		a.page(c, http.StatusTooManyRequests, "app/perfil", data)
-		return
-	}
-	// Like /senha/trocar: a client blocked by wrong passwords is refused before
-	// any Argon2 work, and each wrong password charges the client one failure.
-	if a.passwordBlocked(c) {
-		locked := a.profileData(c, u, "", changeMsgLocked)
-		locked.Form.Set("email", form.Get("email"))
-		a.page(c, http.StatusTooManyRequests, "app/perfil", locked)
 		return
 	}
 	err = accounts.RequestEmailChange(c.Request.Context(), a.Store, a.Cfg.Origin, u, form.Get("email"), form.Get("current_password"), now)
