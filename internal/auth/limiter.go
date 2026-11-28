@@ -83,5 +83,8 @@ func (l *Limiter) Allow(key string, now time.Time) bool {
 
 // Blocked reports whether key is over its limit at now, without counting a hit.
 func (l *Limiter) Blocked(key string, now time.Time) bool {
-	return false
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	e, known := l.keys[key]
+	return known && now.Before(e.start.Add(l.window)) && e.hits >= l.limit
 }
