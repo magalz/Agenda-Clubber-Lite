@@ -78,6 +78,18 @@ func (r tokens) Consume(ctx context.Context, purpose domain.TokenPurpose, hash [
 	return d.token(), nil
 }
 
+func (r tokens) DeleteForUser(ctx context.Context, userID string) (int, error) {
+	oid, err := parseID(userID)
+	if err != nil {
+		return 0, nil
+	}
+	res, err := r.coll().DeleteMany(ctx, bson.M{"user_id": oid})
+	if err != nil {
+		return 0, wrap("delete the tokens of a user", err)
+	}
+	return int(res.DeletedCount), nil
+}
+
 // DeleteExpired removes the tokens that are used or have ExpiresAt up to now.
 func (r tokens) DeleteExpired(ctx context.Context, now time.Time) (int, error) {
 	res, err := r.coll().DeleteMany(ctx, bson.M{"$or": bson.A{

@@ -4,7 +4,7 @@ title: "Edição de Perfil e Troca de E-mail em Duas Etapas"
 status: accepted
 date: 2026-11-26
 superseded_by: null
-issues: [ACL-126, ACL-127]
+issues: [ACL-126, ACL-127, ACL-139]
 scope: [internal/accounts, internal/domain, internal/mail, internal/web]
 ---
 
@@ -38,6 +38,8 @@ Pessoas aprovadas no Agenda Clubber Lite precisam manter atualizados seu nome de
   - Rota **pública** (o link pode ser aberto em outro dispositivo ou sem sessão ativa).
   - `GET /confirmar-email` apenas renderiza a página com botão de confirmação e o token em campo oculto, sem consultar o banco nem consumir o token (proteção contra scanners de e-mail e pré-visualizações de link).
   - `POST /confirmar-email` é limitado por `Limits.Login` (`10/minuto` por IP, chave `confirm:<ip>`). Em uma única `WithTx`, consome o token (`Tokens.Consume` com `TokenPurposeChangeEmail`) e grava o novo e-mail (`Users.SetEmail`), sem enviar um segundo e-mail e sem gravar entrada no log de auditoria.
+  - **Link invalidado por mudança de senha (ACL-139):** `ConfirmEmailChange` lê a conta dentro da própria `WithTx` e recusa com `ErrEmailChangeInvalid` o link solicitado antes da última troca ou redefinição de senha (`Token.CreatedAt` anterior a `User.PasswordChangedAt`). Quem muda a senha por suspeita de invasão não deixa um link antigo capaz de trocar o e-mail da conta.
+  - **Link de conta não ativa (ACL-139):** a conta precisa estar `UserStatusActive`; para uma conta bloqueada ou ainda pendente o link é recusado do mesmo modo. Bloquear uma conta (`approvals.BlockAccount`) também apaga todos os seus tokens (`Tokens.DeleteForUser`), na mesma transação que encerra as sessões. Toda recusa faz rollback: o link não é gasto e o e-mail não muda. Motivo: revisão final de 2026-11-28.
   - Sessões continuam válidas após a troca por serem associadas ao `UserID`.
   - Redireciona sempre para `/perfil?msg=<código>`; caso o visitante esteja deslogado, `requireAuth` preserva `?next=/perfil?msg=<código>` no login.
 

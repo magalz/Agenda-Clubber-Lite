@@ -153,7 +153,9 @@ func profileNotifyExisting(ctx context.Context, r domain.Repos, origin string, n
 // the one the token carries, in one transaction: a refusal leaves the link
 // unspent. The re-read user is returned on success. Sessions are keyed by user
 // id, so they all survive the change. A link that does not work is
-// ErrEmailChangeInvalid; any other error is a server error.
+// ErrEmailChangeInvalid, and so is one for an account that is no longer active
+// or that was requested before the account's last password change; any other
+// error is a server error.
 func ConfirmEmailChange(ctx context.Context, store domain.Store, rawToken string, now time.Time) (domain.User, error) {
 	hash, err := auth.HashToken(rawToken)
 	if err != nil {
@@ -166,6 +168,15 @@ func ConfirmEmailChange(ctx context.Context, store domain.Store, rawToken string
 			return ErrEmailChangeInvalid
 		} else if err != nil {
 			return fmt.Errorf("accounts: confirm email change: consume token: %w", err)
+		}
+		cur, err := r.Users.ByID(ctx, t.UserID)
+		if errors.Is(err, domain.ErrNotFound) {
+			return ErrEmailChangeInvalid
+		} else if err != nil {
+			return fmt.Errorf("accounts: confirm email change: find account: %w", err)
+		}
+		if cur.Status != domain.UserStatusActive || t.CreatedAt.Before(cur.PasswordChangedAt) {
+			return ErrEmailChangeInvalid
 		}
 		if err := r.Users.SetEmail(ctx, t.UserID, t.NewEmail, now); err != nil {
 			switch {
