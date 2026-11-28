@@ -64,7 +64,7 @@ db.getSiblingDB('admin').createUser({
 | `<pasta-de-backup>/` (por exemplo `/home/<usuario-deploy>/backups/agenda`) | só os dois arquivos abaixo e o temporário `.novo` | diretório `0700`, dono do usuário de deploy |
 | `<pasta-de-backup>/primaria.archive.gz` | dump mais recente | `0600` |
 | `<pasta-de-backup>/secundaria.archive.gz` | dump anterior | `0600` |
-| `<pasta-de-pre-upgrade>/` (fora de `<pasta-de-backup>`) | dumps de antes de cada atualização (seção 5) | `0700` / `0600` |
+| `<pasta-de-pre-upgrade>/` (fora de `<pasta-de-backup>`) | dumps de antes de cada atualização (seção 4) | `0700` / `0600` |
 
 O dump contém e-mails, telefones e hashes de senha: por isso `umask 077`, diretório `0700` e nada disso em repositório, chat ou ticket.
 
@@ -85,12 +85,12 @@ BACKUP_DIR="<pasta-de-backup>"
 CONFIG_NO_CONTEINER="/run/secrets/mongo-backup.yml"
 
 dump() { # dump <destino>
+  # $1 é um caminho absoluto: o cd abaixo mudaria o destino de um caminho relativo
   cd "$COMPOSE_DIR"
   podman compose exec -T mongo mongodump \
       --config="$CONFIG_NO_CONTEINER" --archive --oplog | gzip > "$1"
-  # um dump vazio ou truncado não pode virar a cópia primária
+  # um dump truncado não pode virar a cópia primária (o pipefail pega o mongodump que falha)
   gzip -t "$1"
-  [ -s "$1" ] || { echo "dump vazio: $1" >&2; exit 1; }
 }
 
 if [ "$#" -eq 1 ]; then
@@ -101,10 +101,12 @@ fi
 mkdir -p "$BACKUP_DIR"
 chmod 0700 "$BACKUP_DIR"
 novo="$BACKUP_DIR/primaria.archive.gz.novo"
-rm -f "$novo"
+# a secundária antiga sai ANTES do dump novo: é o que faz o dado apagado
+# deixar a VM em 14 dias (veja 2.7). Durante o dump só a primária existe.
+rm -f "$BACKUP_DIR/secundaria.archive.gz" "$novo"
 dump "$novo"
 
-# só depois de o dump novo estar bom a rotação mexe nas cópias
+# só depois de o dump novo estar bom a primária vira secundária
 if [ -f "$BACKUP_DIR/primaria.archive.gz" ]; then
   mv -f "$BACKUP_DIR/primaria.archive.gz" "$BACKUP_DIR/secundaria.archive.gz"
 fi
@@ -112,7 +114,7 @@ mv -f "$novo" "$BACKUP_DIR/primaria.archive.gz"
 echo "backup ok: $(date -u +%FT%TZ)"
 ```
 
-Se o dump falha, as duas cópias antigas ficam como estavam (o `set -e` interrompe antes dos `mv`). Consequência: uma semana que falha estica o prazo de 14 dias (veja 2.6); o timer abaixo registra a falha no journal, e o operador confere o resultado na segunda-feira.
+Se o dump falha, a primária fica como estava e a secundária já foi apagada (o `set -e` interrompe antes dos `mv`): até o próximo backup bom existe **uma só cópia** na VM (e a da réplica). É o preço de cumprir os 14 dias (veja 2.7). O timer abaixo registra a falha no journal, e o operador confere o resultado na segunda-feira e refaz o backup à mão se preciso.
 
 ### 2.5 Agendamento semanal (systemd, usuário de deploy)
 
@@ -165,10 +167,10 @@ Na VM, em `~<usuario-deploy>/.ssh/authorized_keys`, a chave pública do servidor
 restrict,command="/usr/bin/rrsync -ro <pasta-de-backup>" <chave-publica-do-servidor-do-dono>
 ```
 
-No servidor do dono, a chave privada dedicada fica em arquivo `0600` e a execução é semanal, **depois** do backup da VM (a VM roda às 03:00 de domingo; a réplica, às 05:00), por cron ou timer de lá:
+No servidor do dono, a chave privada dedicada fica em arquivo `0600` e a execução é semanal, **logo depois** do backup da VM (a VM roda às 03:00 de domingo; a réplica, às 03:30), por cron ou timer de lá. Se o backup da VM atrasar e ainda gravar o `.novo` às 03:30, o `--exclude` evita copiar um arquivo parcial:
 
 ```bash
-rsync -a --delete --delay-updates -e "ssh -i <chave-privada-dedicada> -o IdentitiesOnly=yes" \
+rsync -a --delete --delay-updates --exclude='*.novo' -e "ssh -i <chave-privada-dedicada> -o IdentitiesOnly=yes" \
   <usuario-deploy>@<host-da-vm>:/ <pasta-da-replica>/
 ```
 
@@ -178,7 +180,12 @@ Limites: a réplica espelha também um erro (se a VM ficar com a pasta vazia, a 
 
 ### 2.7 Consequência para a promessa de 14 dias
 
-Quando uma pessoa é apagada no instante T, as duas cópias existentes (idades até 7 e até 14 dias) a contêm. Na rodada semanal seguinte (até T + 7 dias), a nova primária já não a contém, a secundária é a primária antiga (que a contém) e a antiga secundária é apagada. Na rodada depois dessa (até T + 14 dias), as duas cópias são posteriores a T. Portanto o dado sai das cópias **em até 14 dias**, na VM e na réplica, **desde que duas rodadas semanais consecutivas tenham sucesso e a réplica as acompanhe**. Uma rodada que falhou ou um espelhamento que não rodou adia a saída pelo mesmo tempo: confira as datas dos dois arquivos (`ls -l --time-style=long-iso`) quando atender um pedido de exclusão. Dumps avulsos de pré-atualização (seção 5) também contêm o dado e têm o próprio prazo.
+Pior caso: a pessoa é apagada em T, logo depois de o dump W0 (domingo, 03:00) ter lido o banco; W0 a contém.
+
+- **VM:** W0 vira primária, depois secundária, e é apagada **no início** da segunda rodada seguinte, W0 + 14 dias. Como T é posterior ao instante em que W0 leu o banco, o dado sai da VM em até T + 14 dias. Por isso o script apaga a secundária antes do dump novo; se apagasse depois, o prazo estouraria pela duração do dump.
+- **Réplica:** o servidor do dono espelha às 03:30, então W0 sai de lá em W0 + 14 dias + 30 minutos. Isso pode passar de T + 14 dias por até **30 minutos mais a duração do dump** (T cai dentro da janela do dump). O texto do aviso de privacidade deve dizer "em até 14 dias" sabendo dessa folga de minutos, ou o dono escolhe um prazo de 15 dias. **Pergunta aberta ao dono.**
+- **Falhas:** uma rodada que falhou ou um espelhamento que não rodou adia a saída pelo mesmo tempo (e a VM fica com uma só cópia, 2.4): confira as datas dos dois arquivos (`ls -l --time-style=long-iso`) ao atender um pedido de exclusão.
+- Dumps avulsos de pré-atualização (seção 4) também contêm o dado e têm o próprio prazo.
 
 ## 3. Restore
 
@@ -200,7 +207,7 @@ Use quando o banco foi perdido ou corrompido. **Tudo que mudou depois do dump se
    ```
    `--nsInclude` restaura só o banco da aplicação (não mexe nos usuários do `admin`); `--drop` apaga cada coleção antes de recriá-la. A combinação `--nsInclude` + `--oplogReplay` é a parte mais incerta: se o `mongorestore` recusá-la, rode sem `--oplogReplay` (o resultado é consistente até o instante em que o dump começou, não até o fim dele) e anote aqui.
 4. Suba a aplicação e acompanhe o log: `podman compose up -d app` e `podman compose logs --tail=50 app`. O `EnsureSchema` roda no início (seção 4.2) e recria validadores e índices que faltem.
-5. Teste de fumaça (o do runbook): `GET /healthz` se existir, entrar com uma conta conhecida, abrir o calendário.
+5. Teste de fumaça (o do runbook): `podman compose exec app /app/agenda healthcheck` (a porta da aplicação não é publicada; `cmd/agenda/main.go`), entrar com uma conta conhecida, abrir o calendário.
 
 ### 3.2 Teste de restore ("drill"): provar que o backup lê, sem tocar a produção
 
@@ -300,6 +307,8 @@ O remetente do pedido pode ser forjado e a conta pode ter outro endereço. Antes
 - **Admin?** Não apague a conta com `is_admin: true` por este procedimento.
 - **A pessoa é o Master (criadora, `collectives.created_by`) ou o único Administrador de algum coletivo?** A exclusão **limpa** `created_by` do coletivo (que fica sem Master) e remove o vínculo; se ela era o único Administrador (vínculo `role: "owner"`, `status: "approved"`, de conta ativa), o coletivo fica sem ninguém que decida pedidos de entrada ou crie eventos (regras em `internal/approvals/joins.go`: `Demote` recusa deixar o coletivo sem Administrador, `ErrLastOwner`, e o Master nunca é rebaixado, `ErrMaster`). Se houver outro membro aprovado, **promova-o antes** (pelo Admin, em `/admin`, ou o próprio Master em `/coletivo/<id>`); se não houver, **avise o dono** da decisão do que fazer com o coletivo e seus eventos (os eventos ficam, com `created_by`/`updated_by` limpos).
 
+- **A pessoa criou algum coletivo ainda pendente?** O app, ao rejeitar ou ao purgar uma conta, apaga antes os coletivos pendentes criados por ela (`internal/approvals/accounts.go`, `internal/accounts/profile.go`); o procedimento manual não faz isso, e o coletivo ficaria na fila de `/admin` sem criador e sem vínculo. Liste-os com a consulta abaixo (`pendentes`) e **rejeite cada um em `/admin` antes** de apagar a conta.
+
 A consulta que lista o que a pessoa tem (somente leitura, `não validado: conferir no primeiro deploy`):
 
 ```js
@@ -307,6 +316,8 @@ const dbx = db.getSiblingDB('<banco>');
 const u = dbx.users.findOne({ email: '<e-mail-cadastrado-em-minusculas>' },
                             { name: 1, status: 1, is_admin: 1 });
 printjson(u);
+print('pendentes:');
+dbx.collectives.find({ created_by: u._id, status: 'pending' }, { name: 1 }).forEach(printjson);
 // vínculos dela e, para os de Administrador, quantos outros Administradores aprovados há:
 dbx.memberships.find({ user_id: u._id }).forEach(m => {
   const outros = dbx.memberships.countDocuments({
@@ -367,6 +378,7 @@ Responda à pessoa por e-mail confirmando a exclusão e o que permanece (6.4).
 
 ### 6.4 O que permanece depois
 
+- **Sem registro de auditoria:** diferente de uma rejeição em `/admin`, este procedimento manual **não grava** entrada no histórico; o registro que você faz fora do repositório (6.1, passo 3) é o único rastro do pedido.
 - **Histórico (`audit_entries`):** guarda o **nome e o ID** da pessoa, de propósito. Decisão do produto (`AGENTS.md`: o histórico guarda IDs e nomes, nunca e-mail, e suas referências não são limpas ao apagar usuário).
 - **Fila de e-mails (`outbox`):** mensagens enviadas ou desistidas saem em até **30 dias** (limpeza horária, `cmd/agenda/main.go`, `outboxRetention`).
 - **Backups:** até **14 dias** (seção 2.7), na VM e na réplica. Se a pessoa for restaurada de um backup (restore completo), refaça a exclusão logo depois.
