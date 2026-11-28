@@ -53,16 +53,12 @@ func TestSignupChecklistKeepsTheEmailRuleAndNoHint(t *testing.T) {
 }
 
 func TestChangePasswordChecklistKeepsHistory(t *testing.T) {
-	rules := passwordChecklist(true)
-	last := rules[len(rules)-1]
-	if last.Rule != string(auth.RuleHistory) {
-		t.Errorf("last rule %q, want history", last.Rule)
+	body := confirmAssertPage(t, newPasswordEnv(t).show(), http.StatusOK, "Trocar senha", `id="password-history"`)
+	var want []string
+	for _, rule := range auth.Rules() {
+		want = append(want, string(rule))
 	}
-	found := false
-	for _, r := range rules {
-		found = found || r.Rule == string(auth.RuleNotEmail)
-	}
-	if !found {
-		t.Error("the change-password checklist lost not_email")
+	if got := liveRules(body); strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("change-password page live items %v, want %v", got, want)
 	}
 }

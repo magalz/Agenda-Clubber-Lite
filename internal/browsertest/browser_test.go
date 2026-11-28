@@ -37,34 +37,13 @@ func TestBrowserCalendarAndShell(t *testing.T) {
 	eventName := "Noite Subgrave Browser"
 	seedFixture(t, store, now, loc, eventName)
 
-	cfg := config.Config{
-		Env:      "dev",
-		Addr:     ":0",
-		Location: loc,
-	}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	app := web.NewApp(cfg, logger, store)
-	app.Now = func() time.Time { return now }
-
-	srv := httptest.NewServer(nil)
-	app.Cfg.Origin = srv.URL
-	srv.Config.Handler = app.Router()
-	t.Cleanup(srv.Close)
-
-	allocOpts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.Flag("headless", true),
-		chromedp.Flag("no-sandbox", true),
-		chromedp.Flag("disable-gpu", true),
-		chromedp.Flag("disable-dev-shm-usage", true),
-	)
-	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), allocOpts...)
-	t.Cleanup(allocCancel)
+	srv := startApp(t, store, loc, func() time.Time { return now })
 
 	var (
 		mu       sync.Mutex
 		jsErrors []string
 	)
-	browserCtx, browserCancel := chromedp.NewContext(allocCtx, chromedp.WithListener(func(ev any) {
+	browserCtx := newBrowser(t, chromedp.WithListener(func(ev any) {
 		switch e := ev.(type) {
 		case *runtime.EventExceptionThrown:
 			mu.Lock()
@@ -78,7 +57,6 @@ func TestBrowserCalendarAndShell(t *testing.T) {
 			}
 		}
 	}))
-	t.Cleanup(browserCancel)
 
 	ctx, timeoutCancel := context.WithTimeout(browserCtx, 60*time.Second)
 	t.Cleanup(timeoutCancel)
@@ -179,23 +157,8 @@ func TestBrowserResetChecklistLeavesNoUnmetItem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load tz: %v", err)
 	}
-	app := web.NewApp(config.Config{Env: "dev", Addr: ":0", Location: loc}, slog.New(slog.NewTextHandler(io.Discard, nil)), store)
-	srv := httptest.NewServer(nil)
-	app.Cfg.Origin = srv.URL
-	srv.Config.Handler = app.Router()
-	t.Cleanup(srv.Close)
-
-	allocOpts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.Flag("headless", true),
-		chromedp.Flag("no-sandbox", true),
-		chromedp.Flag("disable-gpu", true),
-		chromedp.Flag("disable-dev-shm-usage", true),
-	)
-	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), allocOpts...)
-	t.Cleanup(allocCancel)
-	browserCtx, browserCancel := chromedp.NewContext(allocCtx)
-	t.Cleanup(browserCancel)
-	ctx, timeoutCancel := context.WithTimeout(browserCtx, 60*time.Second)
+	srv := startApp(t, store, loc, nil)
+	ctx, timeoutCancel := context.WithTimeout(newBrowser(t), 60*time.Second)
 	t.Cleanup(timeoutCancel)
 
 	const pw = "UatResetSenha!2026#88"
@@ -213,6 +176,38 @@ func TestBrowserResetChecklistLeavesNoUnmetItem(t *testing.T) {
 	if err != nil || !ok {
 		t.Errorf("expected every live item ticked: ok=%v err=%v", ok, err)
 	}
+}
+
+// startApp serves the app on a test server whose URL is its Origin; a non-nil
+// now replaces the app's clock.
+func startApp(t *testing.T, store domain.Store, loc *time.Location, now func() time.Time) *httptest.Server {
+	t.Helper()
+	cfg := config.Config{Env: "dev", Addr: ":0", Location: loc}
+	app := web.NewApp(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), store)
+	if now != nil {
+		app.Now = now
+	}
+	srv := httptest.NewServer(nil)
+	app.Cfg.Origin = srv.URL
+	srv.Config.Handler = app.Router()
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// newBrowser starts a headless Chrome and returns its context.
+func newBrowser(t *testing.T, opts ...chromedp.ContextOption) context.Context {
+	t.Helper()
+	allocOpts := append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.Flag("headless", true),
+		chromedp.Flag("no-sandbox", true),
+		chromedp.Flag("disable-gpu", true),
+		chromedp.Flag("disable-dev-shm-usage", true),
+	)
+	allocCtx, allocCancel := chromedp.NewExecAllocator(context.Background(), allocOpts...)
+	t.Cleanup(allocCancel)
+	ctx, cancel := chromedp.NewContext(allocCtx, opts...)
+	t.Cleanup(cancel)
+	return ctx
 }
 
 func seedFixture(t *testing.T, store domain.Store, now time.Time, loc *time.Location, eventName string) {
