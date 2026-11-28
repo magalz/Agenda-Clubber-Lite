@@ -1,0 +1,180 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/magalz/agenda-clubber-lite/internal/domain"
+)
+
+// jobLogBuf is a log destination that several goroutines may write.
+type jobLogBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (j *jobLogBuf) Write(p []byte) (int, error) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.b.Write(p)
+}
+
+func (j *jobLogBuf) String() string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.b.String()
+}
+
+func jobLogger(buf *jobLogBuf) *slog.Logger {
+	return slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+}
+
+// runJob runs a loop in a goroutine and reports, through t.Error, a panic that
+// escapes it: that keeps a missing recover from taking the test binary down.
+// It returns a wait that cancels ctx and waits for the loop to return.
+func runJob(t *testing.T, loop func(ctx context.Context)) (wait func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("a panic escaped the loop: %v", r)
+			}
+		}()
+		loop(ctx)
+	}()
+	wait = func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("the loop did not return after its context was canceled")
+		}
+	}
+	t.Cleanup(wait)
+	return wait
+}
+
+func waitJobs(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// panicSessions panics in DeleteExpired on its first call.
+type panicSessions struct {
+	domain.Sessions
+	calls atomic.Int32
+}
+
+func (p *panicSessions) DeleteExpired(context.Context, time.Time) (int, error) {
+	if p.calls.Add(1) == 1 {
+		panic("sessions boom")
+	}
+	return 0, nil
+}
+
+type countTokens struct {
+	domain.Tokens
+	calls atomic.Int32
+}
+
+func (c *countTokens) DeleteExpired(context.Context, time.Time) (int, error) {
+	c.calls.Add(1)
+	return 0, nil
+}
+
+func setJobIntervals(t *testing.T, daily, cleanup time.Duration) {
+	t.Helper()
+	oldDaily, oldCleanup := dailyInterval, cleanupInterval
+	dailyInterval, cleanupInterval = daily, cleanup
+	t.Cleanup(func() { dailyInterval, cleanupInterval = oldDaily, oldCleanup })
+}
+
+func TestPurgeLoopSurvivesAPanicAndRunsTheNextTick(t *testing.T) {
+	setJobIntervals(t, time.Hour, 10*time.Millisecond)
+	sessions := &panicSessions{}
+	repos := domain.Repos{Sessions: sessions, Tokens: &countTokens{}}
+	var logs jobLogBuf
+	wait := runJob(t, func(ctx context.Context) { purgeLoop(ctx, jobLogger(&logs), repos) })
+
+	waitJobs(t, "a second purge pass after the panic", func() bool { return sessions.calls.Load() >= 2 })
+	wait()
+
+	out := logs.String()
+	for _, want := range []string{"level=ERROR", "job=", "sessions boom", "stack="} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the log does not contain %q:\n%s", want, out)
+		}
+	}
+}
+
+func stubDaily(t *testing.T, reminders func() (int, error), purge func() (int, error)) {
+	t.Helper()
+	oldSend, oldPurge := sendPasswordReminders, purgeUnconfirmedSignups
+	sendPasswordReminders = func(context.Context, domain.Store, string, time.Time) (int, error) { return reminders() }
+	purgeUnconfirmedSignups = func(context.Context, domain.Store, time.Time) (int, error) { return purge() }
+	t.Cleanup(func() { sendPasswordReminders, purgeUnconfirmedSignups = oldSend, oldPurge })
+}
+
+func TestDailyLoopRunsTheOtherStepWhenOneStepPanics(t *testing.T) {
+	cases := []struct {
+		name                       string
+		remindersPanic, purgePanic bool
+	}{
+		{"reminders panic", true, false},
+		{"purge panic", false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setJobIntervals(t, 10*time.Millisecond, time.Hour)
+			var reminders, purges atomic.Int32
+			stubDaily(t,
+				func() (int, error) {
+					reminders.Add(1)
+					if tc.remindersPanic {
+						panic("reminders boom")
+					}
+					return 0, nil
+				},
+				func() (int, error) {
+					purges.Add(1)
+					if tc.purgePanic {
+						panic("purge boom")
+					}
+					return 0, nil
+				})
+			var logs jobLogBuf
+			wait := runJob(t, func(ctx context.Context) { dailyLoop(ctx, jobLogger(&logs), nil, "") })
+
+			// Two passes of each step: the panic neither skipped the other step
+			// in its pass nor ended the loop.
+			waitJobs(t, "two passes of both steps", func() bool { return reminders.Load() >= 2 && purges.Load() >= 2 })
+			wait()
+
+			out := logs.String()
+			want := "reminders boom"
+			if tc.purgePanic {
+				want = "purge boom"
+			}
+			for _, w := range []string{"level=ERROR", "job=", want, "stack="} {
+				if !strings.Contains(out, w) {
+					t.Errorf("the log does not contain %q:\n%s", w, out)
+				}
+			}
+		})
+	}
+}
