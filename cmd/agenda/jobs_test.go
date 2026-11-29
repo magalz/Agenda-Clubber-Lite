@@ -116,7 +116,7 @@ func TestPurgeLoopSurvivesAPanicAndRunsTheNextTick(t *testing.T) {
 	wait()
 
 	out := logs.String()
-	for _, want := range []string{"level=ERROR", "job=", "sessions boom", "stack="} {
+	for _, want := range []string{"level=ERROR", "job=", "panic_type=string", "stack="} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the log does not contain %q:\n%s", want, out)
 		}
@@ -193,11 +193,7 @@ func TestDailyLoopRunsTheOtherStepWhenOneStepPanics(t *testing.T) {
 			wait()
 
 			out := logs.String()
-			want := "reminders boom"
-			if tc.purgePanic {
-				want = "purge boom"
-			}
-			for _, w := range []string{"level=ERROR", "job=", want, "stack="} {
+			for _, w := range []string{"level=ERROR", "job=", "panic_type=string", "stack="} {
 				if !strings.Contains(out, w) {
 					t.Errorf("the log does not contain %q:\n%s", w, out)
 				}
@@ -255,5 +251,28 @@ func TestPurgeExpiredDeletesTheAuditEntriesOlderThanTwelveMonths(t *testing.T) {
 	}
 	if tokens.calls.Load() != 2 {
 		t.Errorf("token purge ran %d times, want 2 (the audit failure stops nothing)", tokens.calls.Load())
+	}
+}
+
+// A panic value may be formatted from a message (an address, a token): the log
+// gets its type and the stack, never the value.
+func TestGuardLogsThePanicTypeAndNotTheValue(t *testing.T) {
+	var logs jobLogBuf
+	ok := guard(jobLogger(&logs), "cleanup", func() {
+		panic("send to ana@example.com failed: token-abc123")
+	})
+	if ok {
+		t.Error("guard = true after a panic, want false")
+	}
+	out := logs.String()
+	for _, want := range []string{"level=ERROR", "job=cleanup", "panic_type=string", "stack="} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the log does not contain %q:\n%s", want, out)
+		}
+	}
+	for _, secret := range []string{"ana@example.com", "token-abc123"} {
+		if strings.Contains(out, secret) {
+			t.Errorf("the log contains %q, which the panic value carried:\n%s", secret, out)
+		}
 	}
 }
