@@ -6,8 +6,8 @@
 
 | Métrica | Quantidade |
 | :--- | :---: |
-| Total de cenários | **81** |
-| `@coberto` (automatizado em Go) | **59** |
+| Total de cenários | **82** |
+| `@coberto` (automatizado em Go) | **60** |
 | `@pendente` (backlog BDD ponta a ponta) | **12** |
 | `@browser` (UAT interativo no navegador) | **10** |
 
@@ -61,6 +61,7 @@
 | `@BDD-03-11` | [03-coletivos-papeis-e-aprovacoes.feature](./03-coletivos-papeis-e-aprovacoes.feature) | Bloqueio e desbloqueio de conta encerra sessões imediatamente e impede autobloqueio do Admin | `@BDR-004` | `@UAT-S7-06` | `coberto` | `internal/approvals/accounts_test.go` (`TestBlockAccount`, `TestBlockAccountRefused`, `TestUnblockAccount`), `internal/web/routes_admin_manage_test.go` (`TestMngBlockAccount`, `TestMngUnblockAccount`) |
 | `@BDD-03-12` | [03-coletivos-papeis-e-aprovacoes.feature](./03-coletivos-papeis-e-aprovacoes.feature) | Rotas administrativas exigem Admin e recusam motivo com caractere de controle | `@BDR-004` | `@UAT-S7-01`, `@UAT-S7-05` | `coberto` | `internal/web/routes_admin_test.go` (`TestAdminNeedsAnAdmin`, `TestAdminAReasonWithAControlCharacterIs422`), `internal/web/routes_admin_manage_test.go` (`TestMngPagesNeedAnAdmin`) |
 | `@BDD-03-13` | [03-coletivos-papeis-e-aprovacoes.feature](./03-coletivos-papeis-e-aprovacoes.feature) | Seletor de coletivo em modo join na página Meus Coletivos | `@BDR-004` | `@UAT-S6-01` | `browser` | Browser UAT (`collectivePicker` em `/coletivos`) |
+| `@BDD-03-14` | [03-coletivos-papeis-e-aprovacoes.feature](./03-coletivos-papeis-e-aprovacoes.feature) | Todo campo de motivo mostra a dica de privacidade antes de a pessoa escrever | `@BDR-004`, `@BDR-006` | `@UAT-S6-04`, `@UAT-S7-03`, `@UAT-S7-04`, `@UAT-S7-06`, `@UAT-S7-07` | `coberto` | `internal/web/reason_hint_test.go` (auxiliar `wantReasonHints`), `internal/web/routes_admin_test.go` (`TestAdminActionsFollowTheAccountStatus`), `internal/web/routes_admin_manage_test.go` (`TestMngAccountsListsActiveAndBlocked`, `TestMngCollectivesListsTheApprovedOnes`), `internal/web/routes_collective_test.go` (`TestColetivoPageShowsTheMembersTheRequestsAndTheForms`) |
 | `@BDD-04-01` | [04-eventos-calendario-e-analisar-data.feature](./04-eventos-calendario-e-analisar-data.feature) | Ciclo de vida do evento com criação, visibilidade global, bloqueio de eventos e edição auditada pelo Admin | `@BDR-005`, `@BDR-006` | `@UAT-S8-02`, `@UAT-S8-06`, `@UAT-S9-05` | `coberto` | `internal/bdd/journeys_test.go` (`TestJourneyEventLifecycleAndEventsBlocked`) |
 | `@BDD-04-02` | [04-eventos-calendario-e-analisar-data.feature](./04-eventos-calendario-e-analisar-data.feature) | Evento que cruza a meia-noite permanece no dia de início em APP_TZ | `@BDR-005` | `@UAT-S8-02` | `coberto` | `internal/events/read_test.go` (`TestMonthPlacesEventsOnTheirLocalDay`), `internal/web/routes_events_test.go` (`TestEvdTicketLink`) |
 | `@BDD-04-03` | [04-eventos-calendario-e-analisar-data.feature](./04-eventos-calendario-e-analisar-data.feature) | Validação de campos críticos na criação de evento | `@BDR-005` | `@UAT-S8-03` | `coberto` | `internal/events/form_test.go` (`TestFormEventDateRule`, `TestFormEventTicketURL`, `TestFormEventPrice`, `TestFormEventDuration`) |

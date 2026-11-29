@@ -4,7 +4,7 @@ title: "Coletivos, Papéis, Governança e Fluxos de Aprovação"
 status: accepted
 date: 2026-11-26
 superseded_by: null
-issues: [ACL-126, ACL-127, ACL-139]
+issues: [ACL-126, ACL-127, ACL-139, ACL-171]
 scope: [internal/approvals, internal/domain, internal/web]
 ---
 
@@ -43,6 +43,7 @@ O Agenda Clubber Lite organiza o acesso e a autoria de eventos em torno de colet
   - `RejectCollective`: exclui o coletivo pendente e seus vínculos, audita `AuditCollectiveRejected` e envia e-mail ao criador (botão `"Entrar"`).
   - `RejectJoin` (pelo Admin ou por Administrador aprovado do coletivo): exclui o vínculo pendente para permitir novo pedido futuro, audita `AuditJoinRejected` e envia e-mail ao solicitante (botão `"Ver meus coletivos"`).
   - Motivos opcionais de recusa ou bloqueio passam por `approvals.CheckReason`: normaliza `\r\n` e `\r` para `\n` e valida via `domain.TextProblem(..., 0, domain.AuditTextMax, true)` (até `500` runas, multilinha).
+  - **Dica de privacidade nos campos de motivo (`ACL-171`):** o motivo é guardado no histórico (`BDR-006`) e, nas recusas, vai também no e-mail `decision` à pessoa; por isso todo campo `motivo` (`name="reason"`) mostra, logo abaixo, a dica `escreva só o necessário. não inclua e-mail, telefone, dados de outras pessoas nem informações íntimas. a pessoa pode pedir para ver este texto.`. São 5 campos em 4 telas: recusar cadastro e recusar pedido ou coletivo novo na fila `/admin` (`admin-person.html`, 2 campos), bloquear conta em `/admin/contas` (`admin-contas.html`), bloqueios de coletivo em `/admin/coletivos` (`admin-coletivos.html`) e recusar pedido de entrada em `/coletivo/<id>` (`coletivo.html`). A dica vem de um único partial, `reason-hint` (`web/templates/partials/reason-hint.html`), chamado com o `id` do campo: `<p class="hint" id="<id>-dica">`, que o campo aponta por `aria-describedby="<id>-dica"`. É só orientação: o limite de `500` runas e a validação de `approvals.CheckReason` não mudam, e o campo continua opcional.
 - **Solicitações autenticadas (`/coletivos`, `Limits.Requests` = 10/h por usuário):**
   - `RequestJoin` (`POST /coletivos/entrar`): aceita coletivo aprovado e não congelado; impede pedido duplicado se já houver vínculo em qualquer status (`msgAlreadyIn`); notifica Administradores e Admins e audita `AuditJoinRequested`. Sem JavaScript, aceita nome digitado resolvido por `NameKey` apenas para coletivo já aprovado.
   - `RequestCollective` (`POST /coletivos/novo`): cria coletivo `pending` com criador como Master/`RoleOwner`, notifica Admins e audita `AuditCollectiveRequested`.
@@ -91,4 +92,5 @@ O Agenda Clubber Lite organiza o acesso e a autoria de eventos em torno de colet
   - `internal/web/routes_admin_manage_test.go`: `TestMngPagesNeedAnAdmin`, `TestMngAccountsListsActiveAndBlocked`, `TestMngBlockAccount`, `TestMngUnblockAccount`, `TestMngCollectivesListsTheApprovedOnes`, `TestMngSetCollectiveBlocks`, `TestMngHistoryShowsTheDecisionsNewestFirst`
   - `internal/web/routes_collectives_test.go`: `TestColetivosListsTheMemberships`, `TestColetivosJoin`, `TestColetivosJoinByTypedName`, `TestColetivosJoinLockedCollective`, `TestColetivosNew`, `TestColetivosRateLimit`, `TestCollectiveLinksUseTheSharedBuilder`
   - `internal/web/routes_collective_test.go`: `TestColetivoPageIsInvisibleToEveryoneButItsAdministradores`, `TestColetivoPageShowsTheMembersTheRequestsAndTheForms`, `TestColetivoPageLockedAndEventsBlocked`, `TestColetivoActions`, `TestColetivoSelfDemotion`, `TestColetivoStaleItems`, `TestColetivoRenameRateLimit`
-- **Cobertura BDD / UAT:** `@BDD-03-01` a `@BDD-03-13`, `UAT-S6-01` a `UAT-S6-07`, `UAT-S7-01` a `UAT-S7-08`.
+  - `internal/web/reason_hint_test.go`: o auxiliar `wantReasonHints` (sem `Test` próprio) confere que todo `<textarea name="reason">` da página aponta, por `aria-describedby`, para um `<p>` com `id` próprio e o texto da dica, e que o texto aparece uma vez por campo; é chamado por `TestAdminActionsFollowTheAccountStatus`, `TestMngAccountsListsActiveAndBlocked`, `TestMngCollectivesListsTheApprovedOnes` e `TestColetivoPageShowsTheMembersTheRequestsAndTheForms`
+- **Cobertura BDD / UAT:** `@BDD-03-01` a `@BDD-03-14`, `UAT-S6-01` a `UAT-S6-07`, `UAT-S7-01` a `UAT-S7-08`.

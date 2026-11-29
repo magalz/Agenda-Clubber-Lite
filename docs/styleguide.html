@@ -300,12 +300,13 @@
 
             <div class="stack stack--sm">
               <h3 class="uppercase-label muted">Motivo opcional</h3>
-              <p class="muted text-sm"><code>.reason-form</code> é um <code>&lt;details&gt;</code> fechado onde a pessoa diz por que recusou, se quiser. No app ele fica dentro do <code>&lt;form method="post"&gt;</code> que envia a decisão, então o motivo e o botão seguem juntos e funciona sem JavaScript; aqui o formulário é só um exemplo.</p>
+              <p class="muted text-sm"><code>.reason-form</code> é um <code>&lt;details&gt;</code> fechado onde a pessoa diz por que recusou, se quiser. No app ele fica dentro do <code>&lt;form method="post"&gt;</code> que envia a decisão, então o motivo e o botão seguem juntos e funciona sem JavaScript; aqui o formulário é só um exemplo. Todo campo de motivo traz embaixo a dica de privacidade, o partial <code>reason-hint</code>: <code>&lt;p class="hint" id="&lt;id do campo&gt;-dica"&gt;</code>, apontada por <code>aria-describedby</code>.</p>
               <form method="dialog">
                 <details class="reason-form">
                   <summary>[✕] recusar com um motivo</summary>
                   <label class="label" for="f-motivo">motivo (opcional)</label>
-                  <textarea class="textarea" id="f-motivo" name="reason" maxlength="500"></textarea>
+                  <textarea class="textarea" id="f-motivo" name="reason" maxlength="500" aria-describedby="f-motivo-dica"></textarea>
+                  <p class="hint" id="f-motivo-dica">escreva só o necessário. não inclua e-mail, telefone, dados de outras pessoas nem informações íntimas. a pessoa pode pedir para ver este texto.</p>
                   <button class="btn btn--sm" type="submit">[✕] RECUSAR</button>
                 </details>
               </form>
