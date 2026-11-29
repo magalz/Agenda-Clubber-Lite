@@ -435,7 +435,7 @@ Responda à pessoa por e-mail confirmando a exclusão e o que permanece (6.4).
 ### 6.4 O que permanece depois
 
 - **Sem registro de auditoria:** diferente de uma rejeição em `/admin`, este procedimento manual **não grava** entrada no histórico; o registro que você faz fora do repositório (6.1, passo 3) é o único rastro do pedido.
-- **Histórico (`audit_entries`):** guarda o **nome e o ID** da pessoa, de propósito. Decisão do produto (`AGENTS.md`: o histórico guarda IDs e nomes, nunca e-mail, e suas referências não são limpas ao apagar usuário).
+- **Histórico (`audit_entries`):** guarda o **nome e o ID** da pessoa, de propósito. Decisão do produto (`AGENTS.md`: o histórico guarda IDs e nomes, nunca e-mail, e suas referências não são limpas ao apagar usuário). Cada entrada sai sozinha depois de **12 meses** (limpeza horária, `cmd/agenda/main.go`, `auditRetentionMonths`; decisão do PO de 2026-11-28, `ACL-170`). Substituir o nome da pessoa nas entradas quando a conta é apagada ainda não existe: é o card de Backlog `ACL-178`.
 - **Fila de e-mails (`outbox`):** mensagens enviadas ou desistidas saem em até **30 dias** (limpeza horária, `cmd/agenda/main.go`, `outboxRetention`).
 - **Backups:** até **14 dias** (seção 2.7), na VM e na réplica. Se a pessoa for restaurada de um backup (restore completo), refaça a exclusão logo depois.
 - **Registros de acesso:** as linhas com endereço IP que a própria aplicação escreve ficam no journal do servidor por até **90 dias** (runbook, seção 10; a retenção é configuração do servidor, a validar no primeiro deploy). A linha de acesso não diz qual conta fez a requisição, então não há o que apagar por pessoa. O que a Cloudflare registra por conta própria não é controlado daqui.

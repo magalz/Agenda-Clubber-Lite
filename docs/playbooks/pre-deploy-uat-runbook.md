@@ -437,7 +437,7 @@ Ao encontrar qualquer divergência em relação ao resultado esperado:
 
 ### Suíte 10 — E-mails Transacionais (Mailpit), Outbox e Auditoria End-to-End
 
-- **Escopo:** Verificação completa dos **10 templates de e-mail** no Mailpit (headers `From`, `Subject`, partes `text/plain` e `text/html`, escape HTML contra XSS, links absolutos `APP_ORIGIN`), validação SecOps de e-mail/outbox (`ACL-32`, `ACL-37`, `ACL-38`, `ACL-48`), expurgo diário de cadastros não confirmados (`ACL-39` / `PurgeUnconfirmedSignups`) e auditoria sem PII de e-mail.
+- **Escopo:** Verificação completa dos **10 templates de e-mail** no Mailpit (headers `From`, `Subject`, partes `text/plain` e `text/html`, escape HTML contra XSS, links absolutos `APP_ORIGIN`), validação SecOps de e-mail/outbox (`ACL-32`, `ACL-37`, `ACL-38`, `ACL-48`), expurgo diário de cadastros não confirmados (`ACL-39` / `PurgeUnconfirmedSignups`), auditoria sem PII de e-mail e retenção de 12 meses das entradas de auditoria (`ACL-170`).
 - **Persona:** `admin@agenda.test` + inspeção na Web UI / API do Mailpit (`http://127.0.0.1:8025`).
 - **Pré-condições:** Suítes 1 a 9 executadas (todos os 10 templates disparados ao menos uma vez).
 - **BDRs / ADRs:** `@BDR-001` (`ACL-39`, `ACL-48`), `@BDR-006`, `@ADR-001` (`ACL-21`).
@@ -452,6 +452,7 @@ Ao encontrar qualquer divergência em relação ao resultado esperado:
 | `UAT-S10-03` | Segurança | Mailpit + Logs | (`ACL-32`, `ACL-37`, `ACL-38`) Inspecionar logs de `agenda serve` e coleção `outbox` no MongoDB (`agenda_uat`). | Todas as mensagens da outbox foram entregues exatamente **1 vez** (nenhuma duplicata por erro de `QUIT` — `ACL-38`), nenhuma mensagem presa em loop de lease (`ACL-37`), nenhum vazamento de conexão SMTP (`ACL-32`) e nenhuma credencial/token/corpo nos logs estruturados `slog`. |
 | `UAT-S10-04` | Esperado | CLI / MongoDB | (`ACL-39` / `PurgeUnconfirmedSignups` + `SendPasswordReminders`) Inspecionar logs do `dailyLoop` no startup de `agenda serve` (ou inserir um usuário `pending_email` com `created_at` de 8 dias atrás + coletivo `pending` e reiniciar `serve`). | `dailyLoop` executa ambos os jobs de forma independente e idempotente, registrando `daily: password reminders sent count=...` e `daily: unconfirmed signups purged count=...` (apenas `count`, sem PII). Usuário não confirmado `> 7` dias e seu coletivo pendente são removidos sem gerar auditoria nem e-mail. |
 | `UAT-S10-05` | Segurança | `admin@agenda.test` / `1280×800` | Abrir `GET /admin/historico` e buscar pela string `@` no DOM da página. | Nenhuma entrada de auditoria contém `@` ou qualquer endereço de e-mail; todas as ações administrativas, exclusões de eventos e edições feitas pelo Admin em coletivos alheios estão listadas corretamente. |
+| `UAT-S10-06` | Esperado | CLI / MongoDB + `admin@agenda.test` | (`ACL-170`) No `mongosh`, em `agenda_uat`, recuar a data (`at`) de duas entradas já existentes de `audit_entries`: uma para 13 meses atrás e outra para 11 meses atrás (`db.audit_entries.updateOne({_id: ...}, {$set: {at: new Date(...)}})`). Reiniciar `agenda serve` (a limpeza horária roda também ao iniciar), conferir os logs e abrir `GET /admin/historico`. | O log traz `cleanup: old audit entries removed count=1` (apenas a contagem, sem PII). A entrada de 13 meses atrás sumiu do histórico; a de 11 meses atrás e as demais continuam listadas. |
 
 ---
 

@@ -4,7 +4,7 @@ title: "Trilha de Auditoria e Notificações Transacionais"
 status: accepted
 date: 2026-11-26
 superseded_by: null
-issues: [ACL-32, ACL-37, ACL-38, ACL-48, ACL-126, ACL-127, ACL-142, ACL-144]
+issues: [ACL-32, ACL-37, ACL-38, ACL-48, ACL-126, ACL-127, ACL-142, ACL-144, ACL-170]
 scope: [internal/domain, internal/approvals, internal/events, internal/accounts, internal/mail, cmd/agenda]
 ---
 
@@ -48,6 +48,7 @@ A trilha de auditoria (`AuditEntry`) registra exclusivamente as **17 ações** d
 - **Snapshots sem e-mail:** cada `AuditEntry` guarda IDs e snapshots de nomes (`ActorName`, `UserName`, `CollectiveName`), **nunca** um endereço de e-mail. As referências não são checadas na escrita e nunca são apagadas ou modificadas se o usuário ou coletivo for excluído depois.
 - **Formato de detalhe em eventos:** `Detail` para `event_edited` e `event_deleted` segue estritamente `<Nome do Evento> · <dd/mm/aaaa>`, com a data de início formatada em `APP_TZ` (`events.DateLayout`).
 - **Limite de visualização:** `/admin/historico` exibe os **200** registros mais recentes (ordenados por `At` decrescente, desempate por `ID` decrescente); `Detail` e `Reason` têm teto de `domain.AuditTextMax = 500` caracteres.
+- **Retenção de 12 meses (`ACL-170`):** toda entrada é guardada por **12 meses corridos**, sem exceção por ação. `AuditEntries.DeleteBefore(ctx, cutoff)` apaga, em um único `DeleteMany` sobre `at` (índice `at_desc_id_desc`), as entradas com `At < cutoff` e devolve a contagem; uma entrada exatamente no corte permanece. A limpeza horária (`purgeExpired`, que roda também ao iniciar `serve`) usa `cutoff = agora − 12 meses` (`auditRetentionMonths`, `now.AddDate(0, -12, 0)`) e registra apenas a contagem (`"cleanup: old audit entries removed"`, `count`) ou a falha (`"cleanup: removing old audit entries failed"`, em `Error`); a falha desta etapa não impede as outras três (sessões, tokens, outbox). Entradas mais antigas que 12 meses somem de `/admin/historico` na limpeza seguinte. Decisão do PO de 2026-11-28, card ACL-170. Trocar o nome da pessoa nas entradas quando a conta é excluída **não** está feito: é o card de Backlog ACL-178.
 
 ### 2. Catálogo dos 10 Templates de E-mail Transacional (`internal/mail/render.go`)
 Todos os e-mails são renderizados em `multipart/alternative` (texto plano + HTML escapado por `html/template`, assunto em linha única, sem `User-Agent` padrão e com `Message-ID` aleatório no domínio do remetente):
@@ -99,7 +100,8 @@ Todos os e-mails são renderizados em `multipart/alternative` (texto plano + HTM
   - `internal/domain/rules_test.go`: `TestAuditEntryValidate`
   - `internal/accounts/profile_test.go`: `TestPurgeUnconfirmedSignups`
   - `internal/web/routes_admin_manage_test.go`: `TestMngHistoryEmpty`, `TestMngHistoryShowsTheDecisionsNewestFirst`, `TestMngHistoryLabelsEveryAction`, `TestMngAuditActionLabel`, `TestMngHistoryShowsTheLatest200`
-  - `internal/store/mongostore/mongostore_test.go`: `TestStore` (`storetest.RunAuditEntries`, `storetest.RunOutbox`), `TestSchemaChecksAuditEntries`, `TestSchemaAcceptsTheEventAuditActions`
+  - `internal/store/mongostore/store_test.go`: `TestStore` (`storetest.RunAuditEntries`, `storetest.RunOutbox`), `TestSchemaChecksAuditEntries`, `TestSchemaAcceptsTheEventAuditActions`
+  - `internal/store/storetest/auditentries.go` (executado por `TestStore` com `storetest.RunAuditEntries`): os subtestes `DeleteBefore ...` (apaga as entradas antes do corte, mantém a que está exatamente nele e as mais novas, e devolve a contagem; em um store vazio devolve 0)
 - **Templates de e-mail e `decision.tmpl` (`internal/mail`):**
   - `internal/mail/render_test.go`: `TestRender`, `TestRenderDecisionKeepsTheLinkInTextForEveryDestination`, `TestRenderPasswordExpiringHasButtonAndCopyLinkFallback`, `TestRenderChangeEmailKeepsTheLinkInPlace`, `TestRenderEmailChangeNoticeHasNoActionLink`, `TestRenderEscapesUserText`, `TestRenderSubjectStaysOnOneLine`, `TestRenderDecisionKeepsEachReasonWithItsItem`, `TestRenderDecisionReasonKeepsLineBreaks`, `TestRenderRejectsBadInput`, `TestRenderDecisionRejectsUnknownButton`, `TestDecisionButtonsFollowTheirDestinations`
 - **Worker do outbox, retentativas, SMTP `QUIT` e redação (`internal/mail`, `cmd/agenda`):**
@@ -108,6 +110,6 @@ Todos os e-mails são renderizados em `multipart/alternative` (texto plano + HTM
   - `internal/mail/drop_test.go`: `TestDropSenderWritesAParsableMessage`, `TestDropSenderWritesOneFilePerSend`, `TestDropSenderUsesItsFromAddress`, `TestNewDropSenderRefusesAnUnusableFolder`
   - `internal/mail/mail_test.go`: `TestSendersRefuseUnsafeMessages`
   - `cmd/agenda/main_test.go`: `TestNewSender`, `TestRunServeDeliversQueuedMailThroughTheDropFolder`, `TestRunServeWithoutASenderWarnsOnceAndLeavesTheOutbox`, `TestStartJobsStopWaitsForTheMessageInFlight`, `TestPurgeExpiredDeletesTheFinishedEmailsOlderThanThirtyDays`, `TestPurgeExpiredLogsEachCountEvenWhenNothingWasRemoved`, `TestStartJobsCleansUpOnEveryTick`
-  - `cmd/agenda/jobs_test.go`: `TestPurgeLoopSurvivesAPanicAndRunsTheNextTick`, `TestDailyLoopRunsTheOtherStepWhenOneStepPanics`, `TestDailyLoopLogsTheCountOfAPartlyFailedPurge`
+  - `cmd/agenda/jobs_test.go`: `TestPurgeLoopSurvivesAPanicAndRunsTheNextTick`, `TestDailyLoopRunsTheOtherStepWhenOneStepPanics`, `TestDailyLoopLogsTheCountOfAPartlyFailedPurge`, `TestPurgeExpiredDeletesTheAuditEntriesOlderThanTwelveMonths`
   - `internal/store/storetest/outbox.go` (executado por `TestStore` com `storetest.RunOutbox`): os subtestes `DeleteFinishedBefore ...` (enviadas e desistidas antes do corte são apagadas; pendente, em retentativa ou com lease nunca; devolve a contagem)
-- **Cobertura BDD / UAT:** `@BDD-05-01` a `@BDD-05-10`, `UAT-S10-01` a `UAT-S10-05`.
+- **Cobertura BDD / UAT:** `@BDD-05-01` a `@BDD-05-11`, `UAT-S10-01` a `UAT-S10-06`.
