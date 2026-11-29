@@ -14,9 +14,22 @@ Alvo (decidido):
 
 - uma VM ARM64 da OCI no Brasil, Podman Compose, uma instância da aplicação;
 - MongoDB como replica set de um nó, com autenticação, só na rede do compose (nenhuma porta publicada);
-- imagem da aplicação construída na própria VM a partir deste repositório (`deploy/Containerfile`). A imagem não tem shell (base `distroless`): comandos da aplicação rodam com `podman compose exec app /app/agenda <comando>`.
+- imagem da aplicação construída na própria VM a partir deste repositório (`deploy/Containerfile`). A imagem não tem shell (base `distroless`): comandos da aplicação rodam com `podman compose -f compose.prod.yml exec app /app/agenda <comando>`.
 
-Convenções do texto: `<assim>` é um valor que você troca; a pasta do compose é `<pasta-do-compose>` (a do runbook); o nome do banco é `<banco>` (variável `MONGO_DB`, padrão `agenda`, `internal/config`).
+Convenções do texto: `<assim>` é um valor que você troca; o nome do banco é `<banco>` (variável `MONGO_DB`, padrão `agenda`, `internal/config`).
+
+Nomes que vêm do runbook (se o primeiro deploy usou outros, valem os do servidor):
+
+| Aqui | No runbook |
+|---|---|
+| `<pasta-do-compose>` | `~/agenda`, onde ficam `compose.prod.yml`, `.env`, `.env.mongo` e `.env.tunnel` (seção 2) |
+| `<pasta-de-segredos>` | `~/agenda/secrets` (a do keyFile, seção 5.1) |
+| `<pasta-do-repositorio>` | `~/agenda-src` (seção 2) |
+| `<usuario-admin-do-mongo>` | `root`, criado no banco `admin`; a senha está em `.env.mongo` (seção 5.3) |
+| `<usuario-da-aplicacao>` | `agenda_app`, criado no próprio banco da aplicação (seção 5.3) |
+| imagem em uso | `localhost/agenda:prod` (seção 6) |
+
+Todo `podman compose` deste texto roda de `<pasta-do-compose>` e leva `-f compose.prod.yml`, como no runbook: sem o `-f`, o Podman Compose não acha o arquivo.
 
 ## 2. Backup
 
@@ -24,7 +37,7 @@ Convenções do texto: `<assim>` é um valor que você troca; a pasta do compose
 
 - **Semanal**, na própria VM, em **duas cópias**: a mais nova é a "primária" e a anterior é a "secundária". A cada semana o dump novo vira primário, o primário antigo vira secundário e o secundário antigo é apagado.
 - Além disso, as duas cópias são **replicadas para um servidor físico do dono, também no Brasil**, mantendo as mesmas duas cópias lá.
-- O aviso de privacidade promete que dados apagados saem dos backups em **até 14 dias** (veja 2.6).
+- O aviso de privacidade promete que dados apagados saem dos backups em **até 14 dias** (veja 2.7).
 
 Risco registrado: as cópias da VM ficam na mesma máquina do banco; perder a VM perde essas cópias. A réplica no servidor do dono é o que cobre esse caso. Se a réplica não estiver funcionando, o risco existe e deve ser dito ao dono.
 
@@ -35,7 +48,7 @@ Risco registrado: as cópias da VM ficam na mesma máquina do banco; perder a VM
 Regras do comando:
 
 - roda **dentro do contêiner `mongo`** (que já tem `mongodump`), com `exec -T` e o dump em fluxo (`--archive` sem nome vai para a saída padrão) comprimido por `gzip` no host. Assim `gzip -t` consegue verificar o arquivo;
-- as credenciais vêm de um **arquivo de configuração** (`--config`, YAML com a chave `uri:`), nunca na linha de comando: argumentos aparecem em `ps` e no histórico. O arquivo fica no host com permissão `0400`, montado somente leitura no contêiner `mongo` (no caminho `/run/secrets/mongo-backup.yml` neste texto). Se o compose do runbook ainda não o monta, acrescente o volume.
+- as credenciais vêm de um **arquivo de configuração** (`--config`, YAML com a chave `uri:`), nunca na linha de comando: argumentos aparecem em `ps` e no histórico. O arquivo fica no host com permissão `0400`, montado somente leitura no contêiner `mongo` (no caminho `/run/secrets/mongo-backup.yml` neste texto).
 
 Arquivo `<pasta-de-segredos>/mongo-backup.yml` (a senha é a do usuário de backup, nunca escrita neste repositório):
 
@@ -43,10 +56,28 @@ Arquivo `<pasta-de-segredos>/mongo-backup.yml` (a senha é a do usuário de back
 uri: mongodb://<usuario-backup>:<senha-url-encoded>@localhost:27017/?authSource=admin&directConnection=true
 ```
 
+**O compose do runbook não monta este arquivo nem o de restore (seção 3.1): acrescente os dois.** Crie os dois arquivos antes (um bind de arquivo que não existe falha ou vira pasta), com o mesmo dono e modo do keyFile, porque o contêiner `mongo` lê como o usuário 999 (runbook, seção 5.1). `não validado: conferir no primeiro deploy`:
+
+```bash
+cd <pasta-do-compose>
+# depois de escrever os dois arquivos no editor:
+chmod 0400 secrets/mongo-backup.yml secrets/mongo-restore.yml   # antes do chown: depois dele o arquivo deixa de ser seu
+podman unshare chown 999:999 secrets/mongo-backup.yml secrets/mongo-restore.yml
+```
+
+Em `compose.prod.yml`, na lista `volumes` do serviço `mongo`:
+
+```yaml
+      - ./secrets/mongo-backup.yml:/run/secrets/mongo-backup.yml:ro,Z
+      - ./secrets/mongo-restore.yml:/run/secrets/mongo-restore.yml:ro,Z
+```
+
+Recrie o contêiner para os volumes valerem: `podman compose -f compose.prod.yml up -d mongo`. O banco reinicia e a aplicação fica alguns segundos sem ele; confira depois `podman compose -f compose.prod.yml ps` (os dois `healthy`). Para editar um desses arquivos mais tarde, use `podman unshare` (o dono é o usuário do contêiner) e recrie o `mongo` se o editor trocar o arquivo por outro: o contêiner continua vendo o antigo.
+
 Criar o usuário (uma vez, interativo; a senha é pedida pelo `passwordPrompt()` e não aparece na linha de comando). `não validado: conferir no primeiro deploy`:
 
 ```bash
-podman compose exec mongo mongosh --host localhost -u <usuario-admin-do-mongo> --authenticationDatabase admin -p
+podman compose -f compose.prod.yml exec mongo mongosh --host localhost -u <usuario-admin-do-mongo> --authenticationDatabase admin -p
 ```
 
 ```js
@@ -87,7 +118,7 @@ CONFIG_NO_CONTEINER="/run/secrets/mongo-backup.yml"
 dump() { # dump <destino>
   # $1 é um caminho absoluto: o cd abaixo mudaria o destino de um caminho relativo
   cd "$COMPOSE_DIR"
-  podman compose exec -T mongo mongodump \
+  podman compose -f compose.prod.yml exec -T mongo mongodump \
       --config="$CONFIG_NO_CONTEINER" --archive --oplog | gzip > "$1"
   # um dump truncado não pode virar a cópia primária (o pipefail pega o mongodump que falha)
   gzip -t "$1"
@@ -205,17 +236,17 @@ Use quando o banco foi perdido ou corrompido. **Tudo que mudou depois do dump se
 2. Pare a aplicação (o banco continua de pé):
    ```bash
    cd <pasta-do-compose>
-   podman compose stop app
+   podman compose -f compose.prod.yml stop app
    ```
 3. Restaure no replica set em execução. O usuário que restaura precisa do papel `restore` (e, para `--oplogReplay`, a documentação do MongoDB pede um papel definido pelo operador com a ação `anyAction` em `anyResource`, porque `restore` não basta; `não validado`: se isso for indesejável, restaure sem `--oplogReplay`, como abaixo; crie o usuário com `restore` e `readWrite`/`dbAdmin` em `<banco>`; a senha vai no arquivo de configuração `/run/secrets/mongo-restore.yml`, mesmo formato do de backup):
    ```bash
-   gunzip -c <arquivo> | podman compose exec -T mongo mongorestore \
+   gunzip -c <arquivo> | podman compose -f compose.prod.yml exec -T mongo mongorestore \
        --config=/run/secrets/mongo-restore.yml --archive \
        --nsInclude='<banco>.*' --drop --oplogReplay
    ```
    `--nsInclude` restaura só o banco da aplicação (não mexe nos usuários do `admin`); `--drop` apaga cada coleção antes de recriá-la. A combinação `--nsInclude` + `--oplogReplay` é a parte mais incerta: se o `mongorestore` recusá-la, rode sem `--oplogReplay` (o resultado é consistente até o instante em que o dump começou, não até o fim dele) e anote aqui.
-4. Suba a aplicação e acompanhe o log: `podman compose up -d app` e `podman compose logs --tail=50 app`. O `EnsureSchema` roda no início (seção 4.2) e recria validadores e índices que faltem.
-5. Teste de fumaça (o do runbook): `podman compose exec app /app/agenda healthcheck` (a porta da aplicação não é publicada; `cmd/agenda/main.go`), entrar com uma conta conhecida, abrir o calendário.
+4. Suba a aplicação e acompanhe o log: `podman compose -f compose.prod.yml up -d app` e `podman compose -f compose.prod.yml logs --tail=50 app`. O `EnsureSchema` roda no início (seção 4.2) e recria validadores e índices que faltem.
+5. Teste de fumaça (o do runbook): `podman compose -f compose.prod.yml exec app /app/agenda healthcheck` (a porta da aplicação não é publicada; `cmd/agenda/main.go`), entrar com uma conta conhecida, abrir o calendário.
 
 ### 3.2 Teste de restore ("drill"): provar que o backup lê, sem tocar a produção
 
@@ -223,7 +254,7 @@ O drill restaura o arquivo num banco com **outro nome** (`<banco>_drill`), confe
 
 ```bash
 cd <pasta-do-compose>
-gunzip -c <pasta-de-backup>/primaria.archive.gz | podman compose exec -T mongo mongorestore \
+gunzip -c <pasta-de-backup>/primaria.archive.gz | podman compose -f compose.prod.yml exec -T mongo mongorestore \
     --config=/run/secrets/mongo-restore.yml --archive \
     --nsInclude='<banco>.*' --nsFrom='<banco>.*' --nsTo='<banco>_drill.*'
 ```
@@ -232,7 +263,7 @@ Conferir: compare contagens com a produção. Abra o `mongosh` interativo com o 
 
 ```bash
 cd <pasta-do-compose>
-podman compose exec mongo mongosh --host localhost -u <usuario-de-restore> --authenticationDatabase admin -p
+podman compose -f compose.prod.yml exec mongo mongosh --host localhost -u <usuario-de-restore> --authenticationDatabase admin -p
 ```
 
 Dentro dele:
@@ -267,13 +298,20 @@ Para cada versão nova. Aqui o dump avulso de antes serve para a reversão (seç
    ```
 2. **Guarde a imagem atual** com uma tag (para o rollback):
    ```bash
-   podman tag localhost/agenda:latest localhost/agenda:anterior-$rev_antiga
+   podman tag localhost/agenda:prod localhost/agenda:anterior-$rev_antiga
    ```
-3. **Traga a revisão nova** e construa: `git -C <pasta-do-repositorio> fetch --tags origin && git -C <pasta-do-repositorio> checkout <revisao-nova>`, depois, na raiz do repositório, `podman build -f deploy/Containerfile -t localhost/agenda:latest .` (comando do cabeçalho do `deploy/Containerfile`).
-4. **Suba:** `cd <pasta-do-compose> && podman compose up -d`.
-5. **Observe o log** do passo do schema e da subida: `podman compose logs --tail=100 app`. Erro de `create collection`, `update the validator` ou `create the indexes` aparece aí e a aplicação não sobe (`internal/store/mongostore/schema.go`).
+3. **Traga a revisão nova**, construa e marque como no runbook (seção 6): o compose roda a tag `localhost/agenda:prod`, então é ela que precisa apontar para a imagem nova.
+   ```bash
+   cd <pasta-do-repositorio>
+   git fetch --tags origin && git checkout <revisao-nova>
+   REV=$(git rev-parse --short HEAD)
+   podman build --format docker -f deploy/Containerfile -t "localhost/agenda:$REV" .
+   podman tag "localhost/agenda:$REV" localhost/agenda:prod
+   ```
+4. **Suba** recriando o contêiner da aplicação, para ele sair da imagem antiga: `cd <pasta-do-compose> && podman compose -f compose.prod.yml up -d --force-recreate app`.
+5. **Observe o log** do passo do schema e da subida: `podman compose -f compose.prod.yml logs --tail=100 app`. Erro de `create collection`, `update the validator` ou `create the indexes` aparece aí e a aplicação não sobe (`internal/store/mongostore/schema.go`).
 6. **Teste de fumaça** do runbook.
-7. Quando a versão nova estiver confirmada (por exemplo uma semana depois), **apague o dump de pré-atualização e a tag**: ele contém dados pessoais e está fora da rotação de 14 dias. Se houver um pedido de exclusão no período, apague-o também ou refaça o dump.
+7. Quando a versão nova estiver confirmada, **apague o dump de pré-atualização e a tag**: ele contém dados pessoais e está fora da rotação semanal. O sugerido é uma semana depois; **nunca passe de 14 dias da atualização**, que é o prazo que o Aviso de Privacidade promete para as cópias de segurança. Se houver um pedido de exclusão no período, apague-o também ou refaça o dump.
 
 Todos os comandos desta seção: `não validado: conferir no primeiro deploy`.
 
@@ -299,10 +337,10 @@ Reverter é **a imagem anterior E o dump tirado antes daquela atualização**. A
 
 Passos (`não validado: conferir no primeiro deploy`). **Perde tudo que foi escrito depois do dump de antes da atualização**; avise o dono antes:
 
-1. Pare a aplicação: `cd <pasta-do-compose> && podman compose stop app`.
+1. Pare a aplicação: `cd <pasta-do-compose> && podman compose -f compose.prod.yml stop app`.
 2. Restaure o dump de pré-atualização como em 3.1 (com `--drop`), usando `<pasta-de-pre-upgrade>/antes-de-atualizar-...archive.gz`.
-3. Aponte a imagem para a anterior: `podman tag localhost/agenda:anterior-<rev-antiga> localhost/agenda:latest`, e volte o repositório: `git -C <pasta-do-repositorio> checkout <rev-antiga>`.
-4. `podman compose up -d`, log e teste de fumaça, como na seção 4.
+3. Aponte a imagem para a anterior: `podman tag localhost/agenda:anterior-<rev-antiga> localhost/agenda:prod`, e volte o repositório: `git -C <pasta-do-repositorio> checkout <rev-antiga>`.
+4. `podman compose -f compose.prod.yml up -d --force-recreate app`, log e teste de fumaça, como na seção 4.
 5. Registre o motivo da reversão e a revisão problemática.
 
 ## 6. Exclusão de conta a pedido
@@ -351,10 +389,10 @@ Espelha `Users.Delete` (`internal/store/mongostore/users.go`): apaga o usuário,
 
 ```bash
 cd <pasta-do-compose>
-podman compose exec mongo mongosh --host localhost -u <usuario-da-aplicacao> --authenticationDatabase <banco> -p
+podman compose -f compose.prod.yml exec mongo mongosh --host localhost -u <usuario-da-aplicacao> --authenticationDatabase <banco> -p
 ```
 
-Use `--authenticationDatabase admin` se o runbook do primeiro deploy criou o usuário da aplicação no banco `admin` (veja a tabela da seção 9).
+O runbook (seção 5.3) cria o usuário da aplicação no próprio banco dela, por isso `--authenticationDatabase <banco>`. Se no servidor ele foi criado em `admin`, troque por `--authenticationDatabase admin`.
 
 Cole o bloco inteiro de uma vez. `não validado: conferir no primeiro deploy` (a sintaxe de `startSession`/`withTransaction` em `mongosh` inclusive):
 
@@ -400,7 +438,7 @@ Responda à pessoa por e-mail confirmando a exclusão e o que permanece (6.4).
 - **Histórico (`audit_entries`):** guarda o **nome e o ID** da pessoa, de propósito. Decisão do produto (`AGENTS.md`: o histórico guarda IDs e nomes, nunca e-mail, e suas referências não são limpas ao apagar usuário).
 - **Fila de e-mails (`outbox`):** mensagens enviadas ou desistidas saem em até **30 dias** (limpeza horária, `cmd/agenda/main.go`, `outboxRetention`).
 - **Backups:** até **14 dias** (seção 2.7), na VM e na réplica. Se a pessoa for restaurada de um backup (restore completo), refaça a exclusão logo depois.
-- **Registros de acesso** (proxy/Cloudflare): até **90 dias**.
+- **Registros de acesso:** as linhas com endereço IP que a própria aplicação escreve ficam no journal do servidor por até **90 dias** (runbook, seção 10; a retenção é configuração do servidor, a validar no primeiro deploy). A linha de acesso não diz qual conta fez a requisição, então não há o que apagar por pessoa. O que a Cloudflare registra por conta própria não é controlado daqui.
 
 ## 7. E-mails que o sistema desistiu de enviar
 
@@ -410,7 +448,7 @@ O envio (`internal/mail/worker.go`) tenta até 6 vezes (`MaxAttempts`), com espe
 
 - no log da aplicação (JSON em produção), uma linha de nível `ERROR`: `mail: send failed, giving up` com `id`, `attempt`, `gave_up` e `error`. Nunca traz destinatário nem conteúdo:
   ```bash
-  podman compose logs app | grep 'giving up'
+  podman compose -f compose.prod.yml logs app | grep 'giving up'
   ```
 - no banco (`mongosh` interativo, usuário da aplicação; `não validado: conferir no primeiro deploy`). Cuidado: `to` e `text` têm dados pessoais e links com token; liste só o necessário:
   ```js
@@ -444,18 +482,19 @@ db.users.updateMany({}, {$unset: {failed_logins: "", locked_until: ""}})
 
 ## 9. Troca de segredos
 
-Nenhum segredo é escrito neste repositório, no histórico do shell, em argumentos de comando ou em chat. Os valores ficam no `.env` do compose e nos arquivos de segredos do host (`0400`/`0600`), como descritos em [production-runbook.md](production-runbook.md). Ao trocar, use `read -rs` ou um editor para colar o valor, e confira `git status` (o `.env` é ignorado pelo git).
+Nenhum segredo é escrito neste repositório, no histórico do shell, em argumentos de comando ou em chat. Os valores ficam nos três arquivos de ambiente do compose (`.env`, `.env.mongo` e `.env.tunnel`, modo `0600`) e nos arquivos de `<pasta-de-segredos>` (`0400`), como descritos em [production-runbook.md](production-runbook.md). Ao trocar, use um editor para colar o valor. Um contêiner só lê o arquivo de ambiente quando é criado: por isso cada linha abaixo recria o serviço com `--force-recreate`.
 
 | Segredo | Onde vive | Como trocar |
 |---|---|---|
-| Senha do SMTP2GO (`SMTP_PASSWORD`) | `.env` do compose | gere a nova no painel do SMTP2GO; edite o `.env` no editor; `podman compose up -d app` (recria o contêiner com o valor novo). Teste provocando um e-mail (por exemplo "esqueci a senha") e veja `mail: message sent` no log. Revogue a senha antiga no painel só depois |
-| Senha do usuário da aplicação no MongoDB (dentro de `MONGO_URI`) | `.env` (`MONGO_URI`, que o app nunca imprime) | no `mongosh` como administrador: `db.getSiblingDB('<banco>').changeUserPassword('<usuario-da-aplicacao>', passwordPrompt())` (se o usuário foi criado em `admin`, use `db.getSiblingDB('admin')`); depois edite `MONGO_URI` no `.env` (senha codificada para URL) e `podman compose up -d app`. A URI precisa continuar com `directConnection=true` |
-| Senha do usuário administrador e do de backup/restore | arquivos de segredos do host, YAML em 2.2 | `changeUserPassword` no `admin` como acima; atualize o arquivo YAML correspondente (`0400`); rode um backup avulso para testar |
-| `keyFile` do replica set | arquivo no host montado no contêiner `mongo` (`0400`, dono do usuário do contêiner, como o runbook definir) | com um só nó, a troca exige reinício: `podman compose stop app mongo`, gere o novo (`openssl rand -base64 756 > <novo-keyfile>`, `chmod 0400`), substitua o arquivo, `podman compose up -d`. Confira que o `mongo` sobe e a aplicação conecta |
-| Token do Cloudflare Tunnel | `.env` (ou arquivo de segredo) do contêiner `cloudflared` | no painel Zero Trust, gere um novo token para o túnel; atualize o valor; `podman compose up -d cloudflared`; confira que o túnel fica "healthy" e o site responde; revogue o antigo |
+| Senha do SMTP2GO (`SMTP_PASSWORD`) | `.env` do compose | gere a nova no painel do SMTP2GO; edite o `.env` no editor; `podman compose -f compose.prod.yml up -d --force-recreate app` (recria o contêiner com o valor novo). Teste provocando um e-mail (por exemplo "esqueci a senha") e veja `mail: message sent` no log. Revogue a senha antiga no painel só depois |
+| Senha do usuário da aplicação no MongoDB (dentro de `MONGO_URI`) | `.env` (`MONGO_URI`, que o app nunca imprime) | no `mongosh` como administrador: `db.getSiblingDB('<banco>').changeUserPassword('<usuario-da-aplicacao>', passwordPrompt())` (o runbook cria o usuário nesse banco; se no servidor ele está em `admin`, use `db.getSiblingDB('admin')`); depois edite `MONGO_URI` no `.env` (senha codificada para URL) e `podman compose -f compose.prod.yml up -d --force-recreate app`. A URI precisa continuar com `directConnection=true` |
+| Senha do `root` do MongoDB (`MONGO_ROOT_PASSWORD`) | `.env.mongo`, lido pelo teste de saúde do contêiner `mongo` | no `mongosh` como `root`: `db.getSiblingDB('admin').changeUserPassword('root', passwordPrompt())`; **em seguida** ponha o mesmo valor em `.env.mongo` e rode `podman compose -f compose.prod.yml up -d --force-recreate mongo` (o banco reinicia; a aplicação reconecta). Sem esse passo o teste de saúde continua com a senha antiga, o `mongo` fica `unhealthy` e a aplicação, que depende dele, não sobe na próxima partida. Confira com `podman compose -f compose.prod.yml ps` |
+| Senha do usuário de backup e do de restore | `<pasta-de-segredos>/mongo-backup.yml` e `mongo-restore.yml` (seção 2.2) | `changeUserPassword` no `admin`, como acima; atualize o arquivo YAML correspondente (ele pertence ao usuário do contêiner: veja o fim da seção 2.2); rode um backup avulso para testar |
+| `keyFile` do replica set | `<pasta-de-segredos>/mongo-keyfile`, montado no contêiner `mongo` (`0400`, dono do usuário 999 do contêiner: runbook, seção 5.1) | com um só nó, a troca exige reinício: `podman compose -f compose.prod.yml stop app mongo`, gere o novo e dê a ele o modo e o dono do antigo, com os comandos da seção 5.1 do runbook, substitua o arquivo, `podman compose -f compose.prod.yml up -d`. Confira que o `mongo` sobe e a aplicação conecta |
+| Token do Cloudflare Tunnel (`TUNNEL_TOKEN`) | `.env.tunnel` | no painel Zero Trust, gere um novo token para o túnel; atualize o valor em `.env.tunnel`; `podman compose -f compose.prod.yml up -d --force-recreate cloudflared`; confira que o túnel fica "healthy" e o site responde; revogue o antigo |
 
 Todas as linhas desta tabela: `não validado: conferir no primeiro deploy`.
 
 ---
 
-Pendentes registrados neste documento para o primeiro deploy: drill de restore (3.2), criação do usuário de backup e do de restore (2.2, 3.1), validação das opções do `mongodump`/`mongorestore` (2.2, 3.1), timer e réplica (2.5, 2.6) e a sintaxe do `mongosh` (6.3, 7).
+Pendentes registrados neste documento para o primeiro deploy: drill de restore (3.2), criação do usuário de backup e do de restore e montagem dos dois arquivos de configuração no contêiner `mongo` (2.2, 3.1), validação das opções do `mongodump`/`mongorestore` (2.2, 3.1), timer e réplica (2.5, 2.6) e a sintaxe do `mongosh` (6.3, 7).
