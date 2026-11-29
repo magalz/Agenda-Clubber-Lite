@@ -218,12 +218,13 @@ func (a *App) requestLog() gin.HandlerFunc {
 }
 
 // recovery turns a handler panic into a logged 500 instead of a dropped
-// connection.
+// connection. It logs the type of the panic value and the stack, never the
+// value: a handler could have built it from request data.
 func (a *App) recovery() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {
 			if v := recover(); v != nil {
-				a.Log.Error("panic recovered", "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
+				a.Log.Error("panic recovered", "panic_type", fmt.Sprintf("%T", v), "stack", string(debug.Stack()))
 				if !c.Writer.Written() {
 					c.String(http.StatusInternalServerError, "erro interno")
 				}
