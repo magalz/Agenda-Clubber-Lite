@@ -4,7 +4,7 @@ title: "Origin and Sec-Fetch-Site CSRF Defense Without Tokens"
 status: accepted
 date: 2026-11-28
 superseded_by: null
-issues: [ACL-156]
+issues: [ACL-33, ACL-156]
 scope: [internal/web, internal/auth, internal/config]
 ---
 
@@ -29,7 +29,7 @@ Refuse any request that could change state unless it provably comes from this si
 
 ## Conditions the defense depends on
 Each of these breaks it if it stops being true:
-- **`APP_ORIGIN` is exact** (scheme, host and port): `config` normalizes it to `scheme://host[:port]` (`parseOrigin`: lower-cased host, default port dropped, a path, query or userinfo refused) and the comparison is a string equality with the browser's `Origin`. A wrong value refuses every post of the real site; it cannot widen access.
+- **`APP_ORIGIN` is exact** (scheme, host and port): `config` normalizes it to `scheme://host[:port]` (`parseOrigin`: lower-cased host, default port dropped, a path, query or userinfo refused) and the comparison is a string equality with the browser's `Origin`. A mistyped value refuses every post of the real site, and a value that names another origin would trust that origin (its pages would pass the check while the real site failed), so `APP_ORIGIN` must be the site's own origin. The widening is real only for a same-site sibling origin or a browser that sends no Fetch Metadata, because `sameOrigin` (`internal/web/auth.go`) also refuses `Sec-Fetch-Site: cross-site`.
 - **No `GET` changes state.** A state-changing `GET` would skip the check, and `SameSite=Lax` sends the cookie on top-level `GET` navigation.
 - **No CORS relaxation.** Adding `Access-Control-Allow-Origin` or credentials for another origin would let it read pages and then post from a page the check treats as trusted.
 - **A reverse proxy must pass `Origin` unchanged.** The production path (Cloudflare Tunnel, ADR-006) is expected to; the pre-deploy checks must confirm it. A proxy that rewrote or dropped `Origin` would make every post fail (or, if it set `Origin` itself, defeat the check).
@@ -43,5 +43,5 @@ Each of these breaks it if it stops being true:
 ## Verification & Links
 - **Code / Contracts:** `internal/web/auth.go` (`sameOrigin`, `setSessionCookie`), `internal/web/app.go` (`Router`), `internal/auth/session.go` (`SessionCookieName`), `internal/config/config.go` (`APP_ORIGIN`)
 - **Tests:** `internal/web/auth_test.go` (`TestSameOrigin`, `TestSameOriginInTheRouter`, `TestSameOriginRunsBeforeTheSession`)
-- **Tracker:** `ACL-156`
+- **Tracker:** `ACL-33` (the session middleware and the Origin check, `e5c820a` and `8b83cf0`), `ACL-156` (this record)
 - **Related:** `docs/bdr/BDR-007-web-security-progressive-enhancement-and-ux.md`, ADR-004 (limits keyed on the client address that sits behind the same proxy)

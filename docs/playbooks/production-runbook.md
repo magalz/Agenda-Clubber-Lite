@@ -326,6 +326,8 @@ Falhas conhecidas da partida (o app sai com código 1 e a mensagem nomeia a vari
 | `TRUSTED_PROXY_CIDRS: required with APP_ENV=prod` | variável vazia |
 | `MONGO_URI: must carry directConnection=true` | faltou a opção na URI |
 | `SMTP_HOST: required with APP_ENV=prod` / `SMTP_USERNAME: ...` | SMTP incompleto |
+| `SMTP_PORT: must be a number from 1 to 65535` | `SMTP_PORT` não numérica ou fora de 1 a 65535 (a mensagem sai como `agenda: ...`, antes do log estruturado; `internal/config/config.go`) |
+| `mail sender failed` com `mail: the SMTP username needs a password` no campo `err` | `SMTP_USERNAME` sem `SMTP_PASSWORD`; o erro vem antes de abrir o banco (`cmd/agenda/main.go`, `internal/mail/smtp.go`) |
 | `database failed` com `cannot reach the MongoDB server` no campo `err` | host, usuário, senha ou `authSource` errados na `MONGO_URI` (o ping falha, `internal/store/mongostore/store.go`) |
 | `database failed` com `cannot create the database schema` no campo `err` | o usuário do app não tem o papel `dbAdmin` (`cmd/agenda/main.go`, seção 5.3) |
 
@@ -335,7 +337,7 @@ Tudo no painel; `não validado: conferir no primeiro deploy` cada passo e cada n
 
 ### 7.1 Tunnel
 
-1. Zero Trust, Networks, Tunnels: criar um Tunnel do tipo `cloudflared`. Copie o token para `TUNNEL_TOKEN` em `.env.tunnel` (modo 0600) e suba o serviço: `podman compose -f compose.prod.yml up -d --force-recreate cloudflared` (`não validado: conferir no primeiro deploy`; `--force-recreate` garante que o `env_file` novo seja lido).
+1. Zero Trust, Networks, Tunnels: criar um Tunnel do tipo `cloudflared`. Copie o token para `TUNNEL_TOKEN` em `.env.tunnel` (modo 0600) e suba o serviço: `podman compose -f compose.prod.yml up -d cloudflared` (`não validado: conferir no primeiro deploy`; o serviço ainda não existia, então o `env_file` é lido na criação e não precisa de `--force-recreate`; se o token mudar depois, aí sim recrie o serviço).
 2. Public hostname: `agendaclubber.magalz.space`, serviço **`http://app:8120`** (HTTP simples: o TLS termina na borda e o trecho é interno ao compose).
 3. Confirme o tunnel como `Healthy` no painel e `curl -sS -o /dev/null -w '%{http_code}\n' https://agendaclubber.magalz.space/healthz` devolvendo `200`.
 
@@ -351,9 +353,11 @@ Segurança, WAF, Regras de limite de taxa: uma regra para `http.request.method e
 
 Essa regra complementa, não substitui, os limites do app: os do app vivem na memória e zeram a cada reinício (`internal/web/app.go`): login 10 por minuto por cliente, cadastro e esqueci a senha 5 por hora por cliente e por hash de e-mail.
 
-### 7.4 HSTS na borda
+### 7.4 HTTPS na borda e HSTS
 
-O app **não** envia `Strict-Transport-Security` (nenhum trecho de `internal/web` o define); ele vem da borda: SSL/TLS, Edge Certificates, HSTS. Comece com `max-age` de 6 meses, **sem** `includeSubDomains` e **sem** preload: `magalz.space` hospeda outros serviços, e HSTS com subdomínios os forçaria a HTTPS. `não validado: conferir no primeiro deploy`: `curl -sI https://agendaclubber.magalz.space/ | grep -i strict-transport`.
+Ligue **Always Use HTTPS** (SSL/TLS, Edge Certificates): o teste de fumaça (seção 9) espera que `http://` redirecione para `https://`, e o redirecionamento vem dessa opção da borda, não do app.
+
+O app **não** envia `Strict-Transport-Security` (nenhum trecho de `internal/web` o define); ele vem da borda: SSL/TLS, Edge Certificates, HSTS. Comece com `max-age` de 6 meses, **sem** `includeSubDomains` e **sem** preload: `magalz.space` hospeda outros serviços, e HSTS com subdomínios os forçaria a HTTPS. `não validado: conferir no primeiro deploy`: `curl -sS -D - -o /dev/null https://agendaclubber.magalz.space/entrar | grep -i strict-transport`. Use um GET que imprime os cabeçalhos (`-D -`), não `curl -I`: o `-I` envia um HEAD, e as rotas do app só registram `GET` e `POST`, então o HEAD responde `404` (só `/static/*` aceita HEAD).
 
 ## 8. Primeiro Admin
 
@@ -377,7 +381,7 @@ Faça na ordem, de um computador fora da VM. Marque cada item.
 
 - [ ] `https://agendaclubber.magalz.space/healthz` responde `200` com `ok`.
 - [ ] O cadeado do navegador mostra certificado válido; `http://` redireciona para `https://` (borda).
-- [ ] Cabeçalhos: `curl -sI https://agendaclubber.magalz.space/entrar` mostra `Content-Security-Policy` (política do `AGENTS.md`, sem `unsafe-inline`) e `Strict-Transport-Security` (da borda, seção 7.4).
+- [ ] Cabeçalhos: `curl -sS -D - -o /dev/null https://agendaclubber.magalz.space/entrar` (um GET que imprime os cabeçalhos; `curl -I` é um HEAD e responde `404`) mostra `Content-Security-Policy` (política do `AGENTS.md`, sem `unsafe-inline`) e `Strict-Transport-Security` (da borda, seção 7.4).
 - [ ] **`ip` dos logs.** De dois clientes com IPs públicos diferentes (o computador e um celular fora do Wi-Fi), abra `/entrar` e confira em `podman compose -f compose.prod.yml logs app | tail`: o campo `ip` de cada linha `request` é o IP **do cliente** e **varia** entre os dois, e não o `172.28.0.10` do `cloudflared`. Se aparecer sempre o IP do `cloudflared`, o `TRUSTED_PROXY_CIDRS` não cobre o peer ou o cabeçalho não chega (seção 3).
 - [ ] Login do Admin criado na seção 8 funciona; `/admin` pede o Access e depois abre.
 - [ ] **Páginas legais.** `/privacidade` e `/termos` respondem `200` num navegador sem sessão, sem redirecionar para `/entrar` (rotas públicas em `internal/web/routes_legal.go`).

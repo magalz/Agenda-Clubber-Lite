@@ -4,7 +4,7 @@ title: "Ciclo de Vida de Contas e Política de Autenticação"
 status: accepted
 date: 2026-11-26
 superseded_by: null
-issues: [ACL-126, ACL-127, ACL-41, ACL-146, ACL-159]
+issues: [ACL-126, ACL-127, ACL-41, ACL-132, ACL-145, ACL-146, ACL-147, ACL-148, ACL-159]
 scope: [internal/accounts, internal/auth, internal/domain, internal/web]
 ---
 
@@ -36,7 +36,7 @@ Decisões específicas do backlog SecOps sobre enumeração de coletivos no cada
 ### 3. Estados da Conta, Login e Redirecionamento Seguro (`GET/POST /entrar`, `POST /sair`)
 - **Ciclo de estados (`domain.UserStatus`):** o domínio define 4 estados válidos: `pending_email`, `pending_approval`, `active` e `disabled`. Contas recusadas na aprovação são excluídas do banco (não existe estado `rejected` armazenado), comportando-se como inexistentes no login.
 - **Revelação condicional e tempo constante:** `accounts.Login` só revela o estado da conta (`ErrLoginPendingEmail`, `ErrLoginPendingApproval`, `ErrLoginDisabled`) após a verificação positiva da senha. E-mail malformado e e-mail desconhecido executam `auth.DummyVerify` para manter tempo comparável. `accounts.Login` nunca grava a conta.
-- **Bloqueio por conexão após senhas erradas (`BDR-001` / `ACL-43`, substituído por `ACL-146` em 2026-11-28):** 5 senhas incorretas vindas de uma mesma `clientKey` (IPv4 ou prefixo /64 do IPv6) em 15 minutos, contados a partir da primeira falha, bloqueiam essa conexão em `POST /entrar` e `POST /senha/trocar`, qualquer que seja a conta tentada (`Limits.PasswordFailures`, chave `pwfail:`). Uma conta nunca é bloqueada por senhas erradas. Na web, a conexão bloqueada recebe exatamente a resposta de senha errada (401, `loginMsgRejected`, e-mail mantido no formulário, sem Argon2, mesmo com a senha certa), para não denunciar quais e-mails estão cadastrados. Login ou troca bem-sucedidos não zeram a contagem. Consequência aceita pelo PO: sem limite por conta contra ataque de muitos endereços.
+- **Bloqueio por conexão após senhas erradas (`BDR-001` / `ACL-43`, substituído por `ACL-146` em 2026-11-28):** 5 senhas incorretas vindas de uma mesma `clientKey` (IPv4 ou prefixo /64 do IPv6) em 15 minutos, contados a partir da primeira falha, bloqueiam essa conexão em `POST /entrar`, `POST /senha/trocar` e `POST /perfil/email` (a troca de e-mail exige a senha atual, `BDR-003`), qualquer que seja a conta tentada (`Limits.PasswordFailures`, chave `pwfail:`). Uma conta nunca é bloqueada por senhas erradas. Em `POST /entrar`, a conexão bloqueada recebe exatamente a resposta de senha errada (401, `loginMsgRejected`, e-mail mantido no formulário, sem Argon2, mesmo com a senha certa), para não denunciar quais e-mails estão cadastrados. Em `POST /senha/trocar` e `POST /perfil/email` recebe 429 com `changeMsgLocked` (`muitas tentativas de senha incorreta desta conexão. espere 15 minutos.`), também antes do Argon2 e mesmo com a senha certa. Login ou troca bem-sucedidos não zeram a contagem. Consequência aceita pelo PO: sem limite por conta contra ataque de muitos endereços.
 - **Senha expirada no login:** uma senha expirada não impede a autenticação; o usuário entra normalmente e o middleware `requireFreshPassword` redireciona qualquer rota autenticada para `/senha/trocar`, liberando apenas `/senha/trocar`, `/senha/verificar` e `/sair`.
 - **Proteção contra open redirect (`safeNext`):** o parâmetro `?next=` só é aceito quando começa com `/`, não começa com `//`, não contém `\` nem caracteres de controle (`< 0x20` ou `0x7f`) e faz parse sem esquema nem host; qualquer outro valor cai para `"/"`.
 
@@ -48,7 +48,7 @@ Decisões específicas do backlog SecOps sobre enumeração de coletivos no cada
 
 ### 5. Política de Senha, Histórico, Expiração e Lembretes (`internal/auth/password.go`, `internal/accounts/password.go`)
 - **Requisitos (`auth.CheckPolicy`):** mínimo de **8 runas** (`MinLength = 8`), máximo de **128 runas** (`MaxLength = 128`), ao menos uma letra minúscula, uma letra maiúscula, um dígito e um símbolo (qualquer runa que não seja letra nem dígito, espaços incluídos), além de diferir do e-mail e da parte local do e-mail quando esta tiver 3 ou mais runas (ignorando caixa e espaços nas pontas).
-- **Hash criptográfico:** `argon2id` em formato PHC estrito (`m=19456` KiB, `t=2`, `p=1`, chave 32B, salt 16B). `parsePHC` impõe limites máximos (`m <= 65536`, `t <= 10`, `p <= 4`, salt `8..64`, chave `16..64`) e comparação em tempo constante (`subtle.ConstantTimeCompare`).
+- **Hash criptográfico:** `argon2id` em formato PHC estrito (`m=19456` KiB, `t=2`, `p=1`, chave 32B, salt 16B). `parsePHC` impõe limites máximos (`m <= 65536`, `t <= 10`, `p <= 4`, salt `8..64`, chave `16..64`) e comparação em tempo constante (`subtle.ConstantTimeCompare`). No máximo 4 computações Argon2 rodam ao mesmo tempo (`maxConcurrentHashes = 4`; hash e verificação dividem o mesmo semáforo): as demais esperam um slot, o que limita a memória do Argon2 a cerca de 4 x 19 MiB (cerca de 76 MiB). A espera não tem contexto: quem a abandona ainda espera e calcula, e a fila é limitada pelos limites de taxa da seção 7 (ACL-147, 2026-11-28).
 - **Histórico de senhas:** impede reutilização das **2 últimas senhas** (`auth.HistorySize = 2`, mensagem `"diferente das 2 últimas senhas"`), verificado dentro da mesma transação de gravação.
 - **Expiração e lembretes:** senhas expiram em **90 dias** (`auth.MaxAge = 90 * 24 * time.Hour`). Nos últimos **7 dias** (`auth.WarnBefore = 7 * 24 * time.Hour`), `viewUser` exibe o banner de aviso e o job diário `SendPasswordReminders` envia **1 e-mail** (`TemplatePasswordExpiring`) por ciclo de senha, marcando `PasswordRemindedAt` na mesma transação; `Users.ChangePassword` limpa `PasswordRemindedAt` para o próximo ciclo.
 - **Troca autenticada (`POST /senha/trocar`):** valida campos antes de qualquer hash, verifica `current_password` (uma senha atual errada conta no bloqueio por conexão de `BDR-001` / `ACL-146`; conexão bloqueada recebe 429 antes do Argon2), valida histórico, grava a nova senha e encerra todas as outras sessões mantendo apenas a atual (`auth.RevokeOtherSessions`).
@@ -56,28 +56,35 @@ Decisões específicas do backlog SecOps sobre enumeração de coletivos no cada
 ### 6. Recuperação de Senha (`GET/POST /senha/esqueci`, `GET/POST /senha/redefinir`)
 - **Solicitação (`RequestPasswordReset`):** envia `TemplatePasswordReset` com token `TokenPurposeResetPassword` válido por **1 hora** (`ResetTokenTTL = time.Hour`) apenas para contas `UserStatusActive`, aposentando links anteriores não usados. Para qualquer outro endereço, retorna `nil` e exibe a mesma tela de confirmação neutra.
 - **Redefinição (`ResetPassword`):** `GET /senha/redefinir` apenas exibe o formulário sem consultar nem consumir o token. `POST /senha/redefinir` valida campos antes de tocar o token; falhas de validação (incluindo `RuleNotEmail` e histórico) fazem rollback e mantêm o link utilizável. O hash Argon2 da nova senha só é calculado após o consumo válido do token. Sucesso grava a nova senha, encerra **todas** as sessões da conta (`DeleteForUser(ctx, u.ID, nil)`) e limpa o cookie.
+- **Lista de regras da página de redefinição (ACL-132, 2026-11-28):** a página lista só as regras que o navegador consegue marcar (`resetChecklist`: as regras de `auth.Rules()` sem `RuleNotEmail`, que a página não consegue avaliar porque não tem campo de e-mail, e sem a regra de histórico, que não tem rota para conferir). Sob a lista, o aviso `#password-server-rules` diz que a senha também precisa ser diferente do e-mail e das 2 últimas senhas e que isso é conferido quando o formulário é enviado; o servidor confere as duas regras no `POST`, como descrito acima.
 
 ### 7. Limitação de Taxa em Memória (`Limits` em `internal/web/app.go`)
-Todos os limitadores usam janela fixa em memória (`auth.Limiter`) com teto de `100.000` chaves (`LimiterMaxKeys`, modo *fail-closed* para chaves novas quando cheio). Chaves por e-mail usam o SHA-256 hexadecimal do endereço em minúsculas (`emailHash`).
+Todos os limitadores usam janela fixa em memória (`auth.Limiter`) com teto de `100.000` chaves (`LimiterMaxKeys`, modo *fail-closed* para chaves novas quando cheio). Chaves por e-mail usam o SHA-256 hexadecimal do endereço em minúsculas (`emailHash`). "Cliente" é a `clientKey`: o endereço IPv4 ou o prefixo /64 do IPv6 (um valor que não é endereço entra como está; sem valor, `unknown`), de modo que quem troca de endereço dentro do /64 não ganha um orçamento novo. Cada ação tem a sua própria tabela, para que encher as chaves de uma (um limitador recusa chaves novas quando a tabela está cheia) nunca recuse outra ação: até 2026-11-28 `Login` e `EmailAction`/`EmailActionEmail` dividiam uma tabela entre várias ações (ACL-145).
 
 | Balde (`Limits.*`) | Limite / Janela | Chave / Escopo | Rotas protegidas |
 | :--- | :--- | :--- | :--- |
-| `Login` | 10 / minuto | IP (`login:`, `confirm:`, `reset:`) | `POST /entrar`, `POST /confirmar`, `POST /confirmar-email`, `POST /senha/redefinir` |
-| `Signup` | 5 / hora | IP (`signup:`) | `POST /cadastro` |
+| `Login` | 10 / minuto | Cliente (`login:`) | `POST /entrar` |
+| `Confirm` | 10 / minuto | Cliente (`confirm:`) | `POST /confirmar`, `POST /confirmar-email` |
+| `Reset` | 10 / minuto | Cliente (`reset:`) | `POST /senha/redefinir` |
+| `Signup` | 5 / hora | Cliente (`signup:`) | `POST /cadastro` |
 | `SignupEmail` | 5 / hora | Hash do e-mail (`signup-email:`) | `POST /cadastro` (após `ValidateSignup`) |
-| `EmailAction` | 5 / hora | IP (`resend:`, `forgot:`, `perfil-email:`) | `POST /confirmar/reenviar`, `POST /senha/esqueci`, `POST /perfil/email` |
-| `EmailActionEmail` | 5 / hora | Hash do e-mail (`*-email:`) | `POST /confirmar/reenviar`, `POST /senha/esqueci`, `POST /perfil/email` |
-| `Suggestions` | 60 / minuto | IP (`suggestions:`) | `GET /coletivos/sugestoes` |
+| `Resend`, `ResendEmail` | 5 / hora | Cliente (`resend:`); hash do e-mail (`resend-email:`) | `POST /confirmar/reenviar` |
+| `Forgot`, `ForgotEmail` | 5 / hora | Cliente (`forgot:`); hash do e-mail (`forgot-email:`) | `POST /senha/esqueci` |
+| `ProfileEmail`, `ProfileEmailEmail` | 5 / hora | Cliente (`perfil-email:`); hash do e-mail (`perfil-email-email:`) | `POST /perfil/email` |
+| `Suggestions` | 60 / minuto | Cliente (`suggestions:`) | `GET /coletivos/sugestoes` |
 | `PasswordCheck` | 30 / minuto | Usuário (`change:`, `check:`) | `POST /senha/trocar`, `POST /senha/verificar` |
-| `PasswordFailures` | 5 / 15 minutos | `clientKey`: IPv4 ou /64 do IPv6 (`pwfail:`) | `POST /entrar`, `POST /senha/trocar` (conta só senhas erradas; `POST /senha/verificar` só consulta o bloqueio, sem contar) |
+| `PasswordFailures` | 5 / 15 minutos | Cliente (`pwfail:`) | `POST /entrar`, `POST /senha/trocar`, `POST /perfil/email` (contam só senhas erradas; `POST /senha/verificar` nunca conta, só consulta o bloqueio para responder "pending" sem Argon2) |
 | `Requests` | 10 / hora | Usuário (`request:`) | `POST /coletivos/entrar`, `POST /coletivos/novo`, `POST /coletivo/:id/nome` |
+| `AnonymousMail` | 100 / 24 horas | O site inteiro (`anonymous-mail`) | `POST /cadastro`, `POST /confirmar/reenviar`, `POST /senha/esqueci` |
+
+- **Orçamento de e-mails anônimos (`AnonymousMail`, ACL-148, 2026-11-28):** o plano de SMTP tem 1.000 e-mails por mês para o site todo, então os fluxos sem login que podem enfileirar e-mail (cadastro, reenvio de confirmação e "esqueci a senha") gastam uma unidade do orçamento do site, haja ou não e-mail enfileirado (a resposta não pode dizer qual pedido enfileira). É o último limite que cada fluxo consulta, de modo que um pedido que outro limite ou a validação recusou não gasta nada. Esgotado o orçamento, o pedido recebe a recusa de excesso de tentativas e o servidor registra `anonymous email budget spent` em nível Error, com a ação e nada sobre a pessoa, para o operador agir. Os fluxos atrás de login (decisões, pedidos de entrada, lembretes de senha, troca de e-mail do perfil) não gastam o orçamento.
 
 ## Exceções e Casos de Borda
 
 - **Coletivo indisponível no cadastro:** um nome pertencente a coletivo pendente, recusado, congelado (`Locked`) ou de outro `CollectiveKind` responde com a mesma mensagem `"nome já em uso; escolha outro"`, sem revelar qual dos quatro casos ocorreu.
 - **Hash corrompido ou histórico ilegível:** um hash armazenado malformado ou fora dos limites de `parsePHC` (ou falha ao ler o histórico) retorna erro de servidor (`500`), nunca falso positivo nem falha de login contabilizada.
 - **Token malformado:** tokens que não tenham exatamente 32 bytes em `base64url` canônico são recusados por `auth.HashToken` antes de qualquer consulta ao banco.
-- **Orçamento de e-mail protegido em `emailForm`:** se o limite por IP falhar ou o e-mail estiver vazio/inválido, o orçamento do e-mail não é consumido.
+- **Orçamento de e-mail protegido em `emailForm`:** se o limite por cliente falhar ou o e-mail estiver vazio/inválido, o orçamento do e-mail não é consumido.
 - **Sessão mantida malformada em `ChangePassword`:** se `keepSession` for vazio ou malformado, `RevokeOtherSessions` encerra todas as sessões da conta.
 - **Purga sem admins ou reenvio em corrida:** `ConfirmEmail` sem admins ativos no banco conclui normalmente sem enfileirar e-mails; `PurgeUnconfirmedSignups` interrompe com erro e faz rollback se um vínculo apontar para coletivo inexistente (invariante quebrada).
 
@@ -87,7 +94,7 @@ Todos os limitadores usam janela fixa em memória (`auth.Limiter`) com teto de `
   - `internal/domain/model_test.go`: `TestUserStatusValid`, `TestTokenPurposeValid`, `TestEnumValuesAreStable`
   - `internal/domain/rules_test.go`: `TestUserValidate` (aceite dos termos), `TestTokenValidate`, `TestSessionValidate`, `TestNormalizeEmail`, `TestTextProblem`
 - **Política de senha, tokens, sessões e rate limit:**
-  - `internal/auth/password_test.go`: `TestPolicyConstants`, `TestRulesOrder`, `TestRuleLabels`, `TestCheckPolicy`, `TestHashPasswordFormat`, `TestVerifyPassword`, `TestVerifyPasswordRejectsBadHashes`, `TestMatchesAny`, `TestDummyVerifyDoesTheWorkOfAVerify`, `TestPasswordExpired`, `TestDaysUntilExpiry`, `TestExpiryWarning`
+  - `internal/auth/password_test.go`: `TestPolicyConstants`, `TestRulesOrder`, `TestRuleLabels`, `TestCheckPolicy`, `TestHashPasswordFormat`, `TestVerifyPassword`, `TestVerifyPasswordRejectsBadHashes`, `TestMatchesAny`, `TestDummyVerifyDoesTheWorkOfAVerify`, `TestArgon2ConcurrencyLimited`, `TestArgon2PanicReleasesSlot`, `TestPasswordExpired`, `TestDaysUntilExpiry`, `TestExpiryWarning`
   - `internal/auth/session_test.go`: `TestSessionConstants`, `TestStartSessionStoresOnlyTheHash`, `TestStartSessionCleansTheUserAgent`, `TestResolveSessionIdleExpiry`, `TestResolveSessionMaxLifetimeEvenWhenStoredExpiryIsLater`, `TestResolveSessionWritesAtMostEveryFiveMinutes`, `TestResolveSessionSlideNeverPassesThirtyDays`, `TestRevokeOtherSessionsKeepsExactlyOne`, `TestMalformedCookieValueNeverReachesTheStore`
   - `internal/auth/token_test.go`: `TestNewTokenRoundTrip`, `TestNewTokenDistinct`, `TestHashTokenRejectsMalformed`
   - `internal/auth/limiter_test.go`: `TestLimiterStopsAtTheLimit`, `TestLimiterWindowStartsAtTheFirstHitAndDoesNotSlide`, `TestLimiterBlockedAsksWithoutCharging`, `TestLimiterSweepsEndedWindows`, `TestLimiterFailsClosedForNewKeysAtTheCap`
@@ -104,5 +111,8 @@ Todos os limitadores usam janela fixa em memória (`auth.Limiter`) com teto de `
   - `internal/web/routes_confirm_test.go`: `TestConfirmGetShowsTheButtonWithoutTouchingTheStore`, `TestConfirmGetDoesNotConsumeTheToken`, `TestConfirmPostConfirmsTheAccountAndNotifiesTheAdmins`, `TestConfirmResendAnswersTheSameForEveryAddress`, `TestConfirmResendRefusedIPDoesNotSpendTheEmailBudget`
   - `internal/web/routes_login_test.go`: `TestLoginSuccess`, `TestLoginSuccessGoesToASafeNextOnly`, `TestLoginSuccessRotatesTheSession`, `TestLoginWithAnExpiredPasswordStillSignsIn`, `TestLoginDoesNotRevealTheStatusWithoutThePassword`, `TestLoginBlocksTheClientAfterFiveWrongPasswords`, `TestLoginSuccessDoesNotResetTheFailures`, `TestLoginBlockIsPerIPv6Prefix`, `TestLoginAnswersTheSameForARegisteredAndAnUnknownEmail`, `TestLoginRateLimit`, `TestLogoutEndsTheSession`
   - `internal/web/routes_password_test.go`: `TestPasswordChangeSetsThePasswordAndEndsTheOtherSessions`, `TestPasswordChangeLetsAnExpiredPasswordThrough`, `TestPasswordChangeIsLimitedPerAccount`, `TestPasswordVerifyIsLimitedPerAccount`
-  - `internal/web/routes_reset_test.go`: `TestResetForgotAnswersTheSameForEveryAddress`, `TestResetGetDoesNotConsumeTheToken`, `TestResetPostChangesThePasswordAndEndsEverySession`, `TestResetPostFieldErrorsKeepTheLinkUsable`, `TestResetFlowKeepsTheTokenTheAddressAndThePasswordOutOfTheLogs`
-- **Cobertura BDD / UAT:** `@BDD-01-01` a `@BDD-01-19`, `UAT-S1` a `UAT-S4`.
+  - `internal/web/client_key_test.go`: `TestClientKey`, `TestClientKeyLimitsOnePrefixTogether`, `TestFullTableOfOneActionDoesNotRefuseAnother`, `TestLimitsHaveOneTablePerAction`
+  - `internal/web/mail_budget_test.go`: `TestAnonymousMailBudgetStopsSignup`, `TestAnonymousMailBudgetIsChargedAfterSignupValidation`, `TestAnonymousMailBudgetIsNotSpentByARefusedClient`, `TestAnonymousMailBudgetStopsResend`, `TestAnonymousMailBudgetStopsForgotPassword`, `TestAnonymousMailBudgetIsChargedWhetherOrNotAnEmailIsQueued`, `TestAnonymousMailBudgetDoesNotStopFlowsBehindALogin`
+  - `internal/web/password_checklist_test.go`: `TestResetChecklistListsOnlyWhatTheClientCanTick`
+  - `internal/web/routes_reset_test.go`: `TestResetGetShowsThePasswordFormWithoutTouchingTheStore`, `TestResetForgotAnswersTheSameForEveryAddress`, `TestResetGetDoesNotConsumeTheToken`, `TestResetPostChangesThePasswordAndEndsEverySession`, `TestResetPostFieldErrorsKeepTheLinkUsable`, `TestResetFlowKeepsTheTokenTheAddressAndThePasswordOutOfTheLogs`
+- **Cobertura BDD / UAT:** `@BDD-01-01` a `@BDD-01-21`, `UAT-S1` a `UAT-S4`.
