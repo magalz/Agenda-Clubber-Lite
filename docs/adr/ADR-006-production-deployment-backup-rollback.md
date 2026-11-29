@@ -41,7 +41,7 @@ The product is a small closed community (ADR-004 assumes one instance). Before t
 
 ## Verification & Links
 - **Code / Contracts:** `deploy/Containerfile`, `deploy/compose.dev.yml` (the dev stack only), `cmd/agenda/main.go` (subcommands, `openStore`, `EnsureSchema`), `internal/config/config.go` (production requirements), `README.md` ("Deploy")
-- **Playbooks:** `docs/playbooks/production-runbook.md`, `docs/playbooks/production-operations.md` (being written by other tasks of this phase)
+- **Playbooks:** [`production-runbook.md`](../playbooks/production-runbook.md), [`production-operations.md`](../playbooks/production-operations.md)
 - **Verification status:** the code facts above are checked against the repository. The VM, tunnel, Access rule, edge rate limit, backup schedule, replication, retention and the log period are product-owner and operator decisions of 2026-11-28 recorded here; they live outside this repository and are not verifiable from it.
 - **Tracker:** `ACL-156`
 - **Related:** ADR-003 (database and validators), ADR-004 (single instance, trusted proxy), ADR-005 (origin)
