@@ -276,3 +276,36 @@ func TestGuardLogsThePanicTypeAndNotTheValue(t *testing.T) {
 		}
 	}
 }
+
+// panicTokens panics in DeleteExpired.
+type panicTokens struct{ domain.Tokens }
+
+func (panicTokens) DeleteExpired(context.Context, time.Time) (int, error) { panic("tokens boom") }
+
+// A panic in one cleanup step skips none of the others.
+func TestPurgeExpiredRunsTheOtherStepsWhenOneStepPanics(t *testing.T) {
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	sessions := &fakeSessions{}
+	outbox := &fakeOutbox{}
+	audit := &fakeAudit{deleted: 4}
+	purgeExpired(context.Background(), log, domain.Repos{Sessions: sessions, Tokens: panicTokens{}, Outbox: outbox, AuditEntries: audit})
+
+	out := buf.String()
+	for _, want := range []string{
+		`msg="job panicked"`, "panic_type=string",
+		`msg="cleanup: expired sessions removed"`,
+		`msg="cleanup: finished emails removed"`,
+		`msg="cleanup: old audit entries removed" count=4`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the log does not contain %q:\n%s", want, out)
+		}
+	}
+	if audit.calls.Load() != 1 {
+		t.Errorf("DeleteBefore called %d times, want 1", audit.calls.Load())
+	}
+	if strings.Contains(out, "tokens boom") {
+		t.Errorf("the log carries the panic value:\n%s", out)
+	}
+}
