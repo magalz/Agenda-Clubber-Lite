@@ -273,3 +273,50 @@ func TestLimiterBlockedAsksWithoutCharging(t *testing.T) {
 		t.Error("a hit after the window was refused")
 	}
 }
+
+// Blocked fails closed like Allow: with the key table full, a key it does not
+// know is reported blocked (Allow would refuse to record it), and it never
+// records anything itself.
+func TestLimiterBlockedFailsClosedForNewKeysAtTheCap(t *testing.T) {
+	l := NewLimiter(2, time.Minute)
+	l.maxKeys = 2
+	l.Allow("a", limiterStart)
+	l.Allow("b", limiterStart)
+
+	if !l.Blocked("new", limiterStart) {
+		t.Error("an unknown key was not blocked with the table full")
+	}
+	if got := len(l.keys); got != 2 {
+		t.Errorf("%d keys held after Blocked, want 2 (it must not record)", got)
+	}
+	if l.Blocked("a", limiterStart) {
+		t.Error("a known key under its limit was blocked")
+	}
+	l.Allow("a", limiterStart)
+	if !l.Blocked("a", limiterStart) {
+		t.Error("a known key at its limit was not blocked")
+	}
+}
+
+func TestLimiterBlockedDoesNotBlockNewKeysBelowTheCap(t *testing.T) {
+	l := NewLimiter(2, time.Minute)
+	l.maxKeys = 3
+	l.Allow("a", limiterStart)
+	l.Allow("b", limiterStart)
+	if l.Blocked("new", limiterStart) {
+		t.Error("an unknown key was blocked with room in the table")
+	}
+}
+
+func TestLimiterBlockedStopsBlockingNewKeysOnceTheWindowsEnd(t *testing.T) {
+	l := NewLimiter(2, time.Minute)
+	l.maxKeys = 2
+	l.Allow("a", limiterStart)
+	l.Allow("b", limiterStart)
+	if !l.Blocked("new", limiterStart.Add(30*time.Second)) {
+		t.Fatal("an unknown key was not blocked with the table full")
+	}
+	if l.Blocked("new", limiterStart.Add(time.Minute)) {
+		t.Error("an unknown key was blocked after every window ended")
+	}
+}
