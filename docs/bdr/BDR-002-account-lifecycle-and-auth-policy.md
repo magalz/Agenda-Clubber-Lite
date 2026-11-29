@@ -115,4 +115,4 @@ Todos os limitadores usam janela fixa em memória (`auth.Limiter`) com teto de `
   - `internal/web/mail_budget_test.go`: `TestAnonymousMailBudgetStopsSignup`, `TestAnonymousMailBudgetIsChargedAfterSignupValidation`, `TestAnonymousMailBudgetIsNotSpentByARefusedClient`, `TestAnonymousMailBudgetStopsResend`, `TestAnonymousMailBudgetStopsForgotPassword`, `TestAnonymousMailBudgetIsChargedWhetherOrNotAnEmailIsQueued`, `TestAnonymousMailBudgetDoesNotStopFlowsBehindALogin`
   - `internal/web/password_checklist_test.go`: `TestResetChecklistListsOnlyWhatTheClientCanTick`
   - `internal/web/routes_reset_test.go`: `TestResetGetShowsThePasswordFormWithoutTouchingTheStore`, `TestResetForgotAnswersTheSameForEveryAddress`, `TestResetGetDoesNotConsumeTheToken`, `TestResetPostChangesThePasswordAndEndsEverySession`, `TestResetPostFieldErrorsKeepTheLinkUsable`, `TestResetFlowKeepsTheTokenTheAddressAndThePasswordOutOfTheLogs`
-- **Cobertura BDD / UAT:** `@BDD-01-01` a `@BDD-01-19`, `UAT-S1` a `UAT-S4`.
+- **Cobertura BDD / UAT:** `@BDD-01-01` a `@BDD-01-21`, `UAT-S1` a `UAT-S4`.

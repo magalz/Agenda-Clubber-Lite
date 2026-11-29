@@ -176,3 +176,20 @@ Funcionalidade: Ciclo de Vida de Contas e Política de Autenticação
     Quando o visitante marca a caixa e envia "POST /cadastro" com dados válidos
     Então a conta nasce com "TermsAcceptedAt" igual ao momento do cadastro e "TermsVersion" "2026-12-01"
     E um e-mail já cadastrado recebe a mesma resposta e não tem o aceite alterado
+
+  @BDD-01-20 @BDR-002 @BDR-007 @UAT-S1-01 @browser @acessibilidade
+  Cenário: Caixa de aceite do cadastro só habilita ao rolar o texto jurídico até o fim
+    Dado que um visitante acessa "GET /cadastro" em navegador com JavaScript habilitado
+    Quando a página abre
+    Então a caixa "aceite" começa desabilitada com a dica "#aceite-hint" visível e o texto jurídico rola dentro da página
+    Quando o visitante rola o texto até a metade
+    Então a caixa continua desabilitada
+    Quando o visitante rola o texto até o fim
+    Então "termsAccept" habilita a caixa e esconde a dica, e a caixa continua habilitada mesmo com o texto de volta ao topo
+    E o visitante marca a caixa, envia o cadastro e a conta é criada
+
+  @BDD-01-21 @BDR-002 @UAT-S4-01 @browser @acessibilidade
+  Cenário: Checklist da página de redefinição de senha marca todos os itens ao digitar uma senha válida
+    Dado que um visitante abre "GET /senha/redefinir" com um token em navegador com JavaScript habilitado
+    Quando digita a mesma senha válida em "password" e em "password_confirm"
+    Então "passwordFields" marca com ".is-ok" todos os itens vivos do checklist, sem deixar nenhum pendente

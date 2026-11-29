@@ -109,4 +109,4 @@ O Agenda Clubber Lite é uma aplicação auto-hospedada sem etapa de build front
   - `internal/web/routes_collective_test.go`: `TestColetivoNoticeCodes`
   - `internal/web/routes_collectives_test.go`: `TestColetivosMessageCodes`
   - `internal/web/routes_profile_test.go`: `TestProfileNoticesComeFromTheFixedTable`
-- **Cobertura BDD / UAT:** `@BDD-06-01` a `@BDD-06-12`, `UAT-S0-01` a `UAT-S0-08`, `UAT-S11-01` a `UAT-S11-05`.
+- **Cobertura BDD / UAT:** `@BDD-06-01` a `@BDD-06-12` e `@BDD-01-20` (caixa de aceite), `UAT-S0-01` a `UAT-S0-08`, `UAT-S11-01` a `UAT-S11-05`.
