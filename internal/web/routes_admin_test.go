@@ -334,6 +334,7 @@ func TestAdminActionsFollowTheAccountStatus(t *testing.T) {
 	wantAll(t, "Paula's forms", admForm(paula, "/admin/conta/aprovar"), admHidden("user_id", w.paula.ID))
 	reject := admForm(paula, "/admin/conta/recusar")
 	wantAll(t, "the reject account form", reject, admHidden("user_id", w.paula.ID), `<details class="reason-form">`, `name="reason"`, `maxlength="500"`)
+	wantReasonHints(t, "Paula's card", paula)
 	wantAll(t, "the reject collective form", admForm(colRow(t, paula, "coletivo novo: Alfa Nova"), "/admin/coletivo/recusar"),
 		admHidden("collective_id", w.paulaNew.ID), `name="reason"`)
 	wantAll(t, "the reject join form", admForm(colRow(t, paula, "Beta Casa · Membro"), "/admin/pedido/recusar"),
