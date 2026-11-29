@@ -46,23 +46,10 @@ type ExistingAccountData struct {
 	ForgotPasswordLink string
 }
 
-// SignupCollective is one collective or producer in an admin notice. Kind and
-// Role are already Portuguese labels.
-type SignupCollective struct {
-	Name string
-	Kind string
-	Role string
-	New  bool
-}
-
-// AdminNewSignupData is the data of TemplateAdminNewSignup.
+// AdminNewSignupData is the data of TemplateAdminNewSignup. It carries no
+// personal data: the notice only says that a sign-up waits and links to /admin.
 type AdminNewSignupData struct {
-	UserName        string
-	UserEmail       string
-	UserPhone       string
-	PhoneIsWhatsApp bool
-	Collectives     []SignupCollective
-	AdminLink       string
+	AdminLink string
 }
 
 // PasswordResetData is the data of TemplatePasswordReset. The link is good

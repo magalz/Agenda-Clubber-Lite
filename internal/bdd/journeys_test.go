@@ -158,8 +158,8 @@ func TestJourneySignupConfirmApproveLogin(t *testing.T) {
 				msgs := w.OutboxMessages("admin@agenda.test")
 				found := false
 				for _, m := range msgs {
-					if strings.Contains(m.Subject, "Novo cadastro para aprovar: Ana Silva") &&
-						strings.Contains(m.Text, "Coletivo Aurora") {
+					if m.Subject == "Novo cadastro para analisar" &&
+						!strings.Contains(m.Text, "Ana Silva") && !strings.Contains(m.Text, "Coletivo Aurora") {
 						found = true
 						break
 					}
