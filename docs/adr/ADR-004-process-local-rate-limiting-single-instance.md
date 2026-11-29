@@ -21,7 +21,7 @@ The site is public and has anonymous POSTs that cost money (email through a free
 ## Decision
 Rate limits live in memory in each process, and the deployment is exactly one app instance.
 
-- **The limiter.** `auth.Limiter` (`internal/auth/limiter.go`) is a fixed window per key: a key's window starts at its first hit. It is in memory and safe for concurrent use. `LimiterMaxKeys` is 100,000 and, at the cap, a new key is denied (fail closed), so a flood of distinct keys neither grows memory nor lifts the limit of a known key; expired keys are swept at most once per window. `Blocked` asks without counting.
+- **The limiter.** `auth.Limiter` (`internal/auth/limiter.go`) is a fixed window per key: a key's window starts at its first hit. It is in memory and safe for concurrent use. `LimiterMaxKeys` is 100,000 and, at the cap, a new key is denied (fail closed), so a flood of distinct keys neither grows memory nor lifts the limit of a known key; expired keys are swept at most once per window. `Blocked` asks without counting and, at the cap, reports an unknown key as blocked, so the password block fails closed too.
 - **One limiter per action.** `Limits` in `internal/web/app.go` holds these (limit per window, key):
 
   | Limiter | Limit | Key |

@@ -409,7 +409,7 @@ O app loga em JSON, um registro por requisição (`method`, `path` sem query, `s
 | `email sending disabled: no SMTP_HOST or MAIL_DROP_DIR` | Warn | Não deve ocorrer em `prod` (a configuração recusa). Se ocorrer, ninguém recebe e-mail. |
 | `database failed`, `listen failed`, `shutdown failed`, `background jobs did not stop in time` | Error | Partida ou encerramento com problema. |
 | `mail: send failed, giving up` (campo `gave_up` = `true`; `internal/mail/worker.go`) | Error | Um e-mail foi descartado depois da última tentativa: a pessoa não recebeu a confirmação ou a redefinição. Confira o SMTP2GO (credenciais, cobrança, limite de envio) e avise a pessoa afetada. |
-| `panic recovered`, `job panicked` | Error | Bug: guarde o `stack` e abra um cartão. |
+| `panic recovered`, `job panicked` | Error | Bug: guarde o `stack` e o `panic_type` e abra um cartão. O log traz o tipo do valor do pânico, nunca o valor. |
 | `daily: password reminders failed`, `daily: unconfirmed signups failed`, `cleanup: ... failed` | Error | Job diário ou limpeza falhando; repetido por dias, investigue. |
 | `request` com `status` 5xx ou com muitos 4xx seguidos | Info | Erro do app ou limite de taxa disparando. |
 | `daily: password reminders sent`, `daily: unconfirmed signups purged` | Info | Jobs diários rodando (os dois rodam na partida e a cada 24 h). |
