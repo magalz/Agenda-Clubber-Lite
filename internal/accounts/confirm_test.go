@@ -68,18 +68,6 @@ func confirmOutbox(t *testing.T, s domain.Store, at time.Time) []domain.OutboxMe
 	return msgs
 }
 
-// confirmLine returns the trimmed line of text that contains needle.
-func confirmLine(t *testing.T, text, needle string) string {
-	t.Helper()
-	for _, line := range strings.Split(text, "\n") {
-		if strings.Contains(line, needle) {
-			return strings.TrimSpace(line)
-		}
-	}
-	t.Fatalf("no line with %q in:\n%s", needle, text)
-	return ""
-}
-
 // confirmAssertUntouched asserts that a refused link changed nothing: the
 // account still waits for its confirmation and no message was queued.
 func confirmAssertUntouched(t *testing.T, s domain.Store, userID string) {
@@ -119,7 +107,7 @@ func (confirmFailingStore) WithTx(context.Context, func(context.Context, domain.
 func TestConfirmEmail(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
-	u := confirmPendingUser(t, s, "ana@example.com")
+	u := confirmPendingUser(t, s, "ana@example.com", func(u *domain.User) { u.Phone = "81987654321" })
 	noite := signupInsertCollective(t, s, "Noite Verde", domain.CollectiveKindColetivo, domain.CollectiveStatusPending)
 	casa := signupInsertCollective(t, s, "Casa Aurora", domain.CollectiveKindProdutora, domain.CollectiveStatusApproved)
 	confirmJoin(t, s, u.ID, noite, domain.RoleOwner)
@@ -162,65 +150,27 @@ func TestConfirmEmail(t *testing.T) {
 		t.Fatalf("messages to %v, want one for each active admin %v", to, want)
 	}
 	for _, m := range msgs {
-		if m.Subject != "Novo cadastro para aprovar: Ana Souza" {
+		if m.Subject != "Novo cadastro para analisar" {
 			t.Errorf("subject to %s = %q", m.To, m.Subject)
 		}
 		if !m.NextAttemptAt.Equal(confirmAt) || !m.CreatedAt.Equal(confirmAt) {
 			t.Errorf("message to %s: next %v created %v, want %v", m.To, m.NextAttemptAt, m.CreatedAt, confirmAt)
 		}
-		for _, want := range []string{"Nome: Ana Souza", "E-mail: ana@example.com", "Telefone: (81) 98765-4321 (WhatsApp)", "[→] " + signupOrigin + "/admin"} {
-			if !strings.Contains(m.Text, want) {
-				t.Errorf("text to %s lacks %q:\n%s", m.To, want, m.Text)
+		if !strings.Contains(m.Text, "[→] "+signupOrigin+"/admin") || !strings.Contains(m.HTML, signupOrigin+"/admin") {
+			t.Errorf("message to %s lacks the absolute admin link:\n%s", m.To, m.Text)
+		}
+		// The notice carries no personal data: not the person's name, email or
+		// phone, and not a collective's name, which may be a person's name.
+		for _, secret := range []string{"Ana Souza", "ana@example.com", "81987654321", "98765-4321", "Noite Verde", "Casa Aurora"} {
+			for part, body := range map[string]string{"subject": m.Subject, "text": m.Text, "html": m.HTML} {
+				if strings.Contains(body, secret) {
+					t.Errorf("%s to %s carries %q", part, m.To, secret)
+				}
 			}
-		}
-		if line := confirmLine(t, m.Text, "Noite Verde"); line != "- Noite Verde · Coletivo · Administrador · novo" {
-			t.Errorf("text to %s: line %q, want the new collective marked", m.To, line)
-		}
-		if line := confirmLine(t, m.Text, "Casa Aurora"); line != "- Casa Aurora · Produtora · Membro" {
-			t.Errorf("text to %s: line %q, want the approved collective unmarked", m.To, line)
-		}
-		if !strings.Contains(m.HTML, signupOrigin+"/admin") || !strings.Contains(m.HTML, "Noite Verde") {
-			t.Errorf("html to %s lacks the admin link or the collective", m.To)
 		}
 		if strings.Contains(m.Text, raw) || strings.Contains(m.HTML, raw) {
 			t.Errorf("message to %s carries the token", m.To)
 		}
-	}
-}
-
-func TestConfirmEmailPhoneFormat(t *testing.T) {
-	for _, tc := range []struct {
-		name, phone string
-		whatsapp    bool
-		want        string
-		notWant     string
-	}{
-		{name: "eleven digits", phone: "81987654321", whatsapp: true, want: "Telefone: (81) 98765-4321 (WhatsApp)"},
-		{name: "ten digits", phone: "8187654321", whatsapp: false, want: "Telefone: (81) 8765-4321", notWant: "WhatsApp"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := newTestStore(t)
-			u := confirmPendingUser(t, s, "ana@example.com", func(u *domain.User) { u.Phone = tc.phone; u.PhoneIsWhatsApp = tc.whatsapp })
-			c := signupInsertCollective(t, s, "Noite Verde", domain.CollectiveKindColetivo, domain.CollectiveStatusPending)
-			confirmJoin(t, s, u.ID, c, domain.RoleOwner)
-			confirmAdmin(t, s, "admin@example.com")
-			raw := confirmToken(t, s, u.ID, testNow)
-
-			if err := ConfirmEmail(t.Context(), s, signupOrigin, raw, confirmAt); err != nil {
-				t.Fatalf("ConfirmEmail: %v", err)
-			}
-			msgs := confirmOutbox(t, s, confirmAt)
-			if len(msgs) != 1 {
-				t.Fatalf("outbox holds %d messages, want one", len(msgs))
-			}
-			line := confirmLine(t, msgs[0].Text, "Telefone")
-			if line != tc.want {
-				t.Errorf("phone line = %q, want %q", line, tc.want)
-			}
-			if tc.notWant != "" && strings.Contains(msgs[0].Text, tc.notWant) {
-				t.Errorf("text mentions %q:\n%s", tc.notWant, msgs[0].Text)
-			}
-		})
 	}
 }
 
