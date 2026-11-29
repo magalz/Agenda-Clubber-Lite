@@ -86,7 +86,7 @@ Todos os limitadores usam janela fixa em memória (`auth.Limiter`) com teto de `
 - **Token malformado:** tokens que não tenham exatamente 32 bytes em `base64url` canônico são recusados por `auth.HashToken` antes de qualquer consulta ao banco.
 - **Orçamento de e-mail protegido em `emailForm`:** se o limite por cliente falhar ou o e-mail estiver vazio/inválido, o orçamento do e-mail não é consumido.
 - **Sessão mantida malformada em `ChangePassword`:** se `keepSession` for vazio ou malformado, `RevokeOtherSessions` encerra todas as sessões da conta.
-- **Purga sem admins ou reenvio em corrida:** `ConfirmEmail` sem admins ativos no banco conclui normalmente sem enfileirar e-mails; `PurgeUnconfirmedSignups` interrompe com erro e faz rollback se um vínculo apontar para coletivo inexistente (invariante quebrada).
+- **Purga sem admins ou reenvio em corrida:** `ConfirmEmail` sem admins ativos no banco conclui normalmente sem enfileirar e-mails; em `PurgeUnconfirmedSignups` cada conta é apagada na sua própria transação: se um vínculo apontar para coletivo inexistente (invariante quebrada), só a transação daquela conta é desfeita, a purga segue com as demais e devolve, no fim, a contagem das apagadas junto com os erros reunidos (`errors.Join`, `ACL-150`).
 
 ## Prova Executável (BDD)
 
