@@ -647,9 +647,6 @@ func TestSignIn(t *testing.T) {
 		if s.UserID != ana.ID {
 			t.Errorf("session user = %q, want %q", s.UserID, ana.ID)
 		}
-		if s.UserAgent != "sonda/1.0" {
-			t.Errorf("session user agent = %q, want sonda/1.0", s.UserAgent)
-		}
 		if rec2 := do(r, http.MethodGet, "/publica", nil, withCookie(c)); rec2.Body.String() != "user="+ana.ID+" token="+c.Value {
 			t.Errorf("the new cookie does not sign Ana in: %q", rec2.Body)
 		}

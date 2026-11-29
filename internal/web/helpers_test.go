@@ -105,7 +105,7 @@ func insertWebUser(t *testing.T, store domain.Store, email string, mutate ...fun
 // browser would send.
 func loginAs(t *testing.T, app *App, user domain.User) *http.Cookie {
 	t.Helper()
-	raw, _, err := auth.StartSession(context.Background(), app.Store.Repos().Sessions, user.ID, "test-agent", app.Now())
+	raw, _, err := auth.StartSession(context.Background(), app.Store.Repos().Sessions, user.ID, app.Now())
 	if err != nil {
 		t.Fatalf("start session for %s: %v", user.Email, err)
 	}

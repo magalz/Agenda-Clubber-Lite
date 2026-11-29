@@ -210,7 +210,7 @@ func (a *App) signIn(c *gin.Context, userID string) error {
 			return err
 		}
 	}
-	raw, _, err := auth.StartSession(ctx, sessions, userID, c.Request.UserAgent(), a.Now())
+	raw, _, err := auth.StartSession(ctx, sessions, userID, a.Now())
 	if err != nil {
 		return err
 	}

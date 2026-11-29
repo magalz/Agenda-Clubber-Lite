@@ -245,22 +245,17 @@ func TestTokenValidate(t *testing.T) {
 func baseSession() Session {
 	return Session{
 		Hash: hash32(), UserID: "u1", CreatedAt: t0, LastSeenAt: t0,
-		ExpiresAt: t0.Add(24 * time.Hour), UserAgent: "Mozilla/5.0",
+		ExpiresAt: t0.Add(24 * time.Hour),
 	}
 }
 
 func TestSessionValidate(t *testing.T) {
 	runChecks(t, baseSession, Session.Validate, []check[Session]{
 		c[Session]("valid session", nil),
-		c("session without a user agent", func(s *Session) { s.UserAgent = "" }),
 		c("missing user", func(s *Session) { s.UserID = "" }, "user_id"),
 		c("session hash of 31 bytes", func(s *Session) { s.Hash = hash32()[:31] }, "hash"),
 		c("session hash of 33 bytes", func(s *Session) { s.Hash = append(hash32(), 0) }, "hash"),
 		c("missing session hash", func(s *Session) { s.Hash = nil }, "hash"),
-		c("session user agent of 300 characters", func(s *Session) { s.UserAgent = rep("x", 300) }),
-		c("session user agent of 301 characters", func(s *Session) { s.UserAgent = rep("x", 301) }, "user_agent"),
-		c("session user agent of 300 runes", func(s *Session) { s.UserAgent = rep("ç", 300) }),
-		c("session user agent of 301 runes", func(s *Session) { s.UserAgent = rep("ç", 301) }, "user_agent"),
 		c("session expiring before it was created", func(s *Session) { s.ExpiresAt = t0.Add(-time.Second) }, "expires_at"),
 		c("session expiring when it was created", func(s *Session) { s.ExpiresAt = t0 }, "expires_at"),
 		c("session without an expiry", func(s *Session) { s.ExpiresAt = time.Time{} }, "expires_at"),

@@ -27,7 +27,6 @@ func profileSession(t *testing.T, s domain.Store, userID string, n byte) []byte 
 		CreatedAt:  testNow,
 		LastSeenAt: testNow,
 		ExpiresAt:  signupFarFuture,
-		UserAgent:  "test",
 	})
 	if err != nil {
 		t.Fatalf("insert session %d: %v", n, err)

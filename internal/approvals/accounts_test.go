@@ -88,7 +88,7 @@ func accountsSession(t *testing.T, s domain.Store, userID string, n byte) []byte
 	t.Helper()
 	hash := bytes.Repeat([]byte{n}, 32)
 	err := s.Repos().Sessions.Create(t.Context(), domain.Session{
-		Hash: hash, UserID: userID, CreatedAt: testNow, LastSeenAt: testNow, ExpiresAt: testNow.Add(24 * time.Hour), UserAgent: "test",
+		Hash: hash, UserID: userID, CreatedAt: testNow, LastSeenAt: testNow, ExpiresAt: testNow.Add(24 * time.Hour),
 	})
 	if err != nil {
 		t.Fatalf("insert session %d: %v", n, err)

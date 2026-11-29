@@ -319,9 +319,6 @@ func (s Session) Validate() error {
 	if !s.ExpiresAt.After(s.CreatedAt) {
 		e.Add("expires_at", msgAfterCreated)
 	}
-	if utf8.RuneCountInString(s.UserAgent) > UserAgentMax {
-		e.Add("user_agent", fmt.Sprintf("use no máximo %d caracteres", UserAgentMax))
-	}
 	return e.Err()
 }
 

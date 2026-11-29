@@ -371,7 +371,7 @@ func TestResetPasswordEndsEverySessionOfThePerson(t *testing.T) {
 	u := insertLoginUser(t, s)
 	other := insertActiveUser(t, s, "outra@agenda.test")
 	start := func(userID string) string {
-		raw, _, err := auth.StartSession(ctx, s.Repos().Sessions, userID, "test-agent", testNow)
+		raw, _, err := auth.StartSession(ctx, s.Repos().Sessions, userID, testNow)
 		if err != nil {
 			t.Fatalf("StartSession: %v", err)
 		}

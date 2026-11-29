@@ -149,7 +149,6 @@ func newSession(userID, tag string, mutate ...func(*domain.Session)) domain.Sess
 		CreatedAt:  base,
 		LastSeenAt: base,
 		ExpiresAt:  at(24 * time.Hour),
-		UserAgent:  "Mozilla/5.0 (contract suite)",
 	}
 	for _, f := range mutate {
 		f(&s)

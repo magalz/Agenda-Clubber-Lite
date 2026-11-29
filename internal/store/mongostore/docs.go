@@ -177,7 +177,6 @@ type sessionDoc struct {
 	CreatedAt  time.Time     `bson:"created_at"`
 	LastSeenAt time.Time     `bson:"last_seen_at"`
 	ExpiresAt  time.Time     `bson:"expires_at"`
-	UserAgent  string        `bson:"user_agent"`
 }
 
 func sessionToDoc(s domain.Session, userID bson.ObjectID) sessionDoc {
@@ -187,7 +186,6 @@ func sessionToDoc(s domain.Session, userID bson.ObjectID) sessionDoc {
 		CreatedAt:  s.CreatedAt,
 		LastSeenAt: s.LastSeenAt,
 		ExpiresAt:  s.ExpiresAt,
-		UserAgent:  s.UserAgent,
 	}
 }
 
@@ -198,7 +196,6 @@ func (d sessionDoc) session() domain.Session {
 		CreatedAt:  d.CreatedAt,
 		LastSeenAt: d.LastSeenAt,
 		ExpiresAt:  d.ExpiresAt,
-		UserAgent:  d.UserAgent,
 	}
 }
 

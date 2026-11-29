@@ -130,13 +130,12 @@ func specs() []collectionSpec {
 		{
 			name: colSessions,
 			validator: validator(tBinary,
-				[]string{"user_id", "created_at", "last_seen_at", "expires_at", "user_agent"},
+				[]string{"user_id", "created_at", "last_seen_at", "expires_at"},
 				bson.M{
 					"user_id":      tObjectID,
 					"created_at":   tDate,
 					"last_seen_at": tDate,
 					"expires_at":   tDate,
-					"user_agent":   tString,
 				}),
 			indexes: []mongo.IndexModel{
 				index("user_id", false, bson.D{key("user_id")}),

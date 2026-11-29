@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"github.com/magalz/agenda-clubber-lite/internal/domain"
 	"github.com/magalz/agenda-clubber-lite/internal/store/mongotest"
@@ -53,7 +52,7 @@ func newSessionUser(t *testing.T, repos domain.Repos, email string) string {
 // session as StartSession returned it.
 func mustStart(t *testing.T, sessions domain.Sessions, userID string) (string, domain.Session) {
 	t.Helper()
-	raw, s, err := StartSession(context.Background(), sessions, userID, "test-agent", sessionNow)
+	raw, s, err := StartSession(context.Background(), sessions, userID, sessionNow)
 	if err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
@@ -87,7 +86,7 @@ func wantGone(t *testing.T, sessions domain.Sessions, raw string) {
 
 func sameSession(t *testing.T, what string, got, want domain.Session) {
 	t.Helper()
-	if !bytes.Equal(got.Hash, want.Hash) || got.UserID != want.UserID || got.UserAgent != want.UserAgent ||
+	if !bytes.Equal(got.Hash, want.Hash) || got.UserID != want.UserID ||
 		!got.CreatedAt.Equal(want.CreatedAt) || !got.LastSeenAt.Equal(want.LastSeenAt) || !got.ExpiresAt.Equal(want.ExpiresAt) {
 		t.Errorf("%s:\n got  %+v\n want %+v", what, got, want)
 	}
@@ -106,7 +105,7 @@ func TestStartSessionStoresOnlyTheHash(t *testing.T) {
 	repos, uid := newSessionStore(t)
 	zone := time.FixedZone("UTC-3", -3*3600)
 
-	raw, s, err := StartSession(context.Background(), repos.Sessions, uid, "curl/8", sessionNow.In(zone))
+	raw, s, err := StartSession(context.Background(), repos.Sessions, uid, sessionNow.In(zone))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +120,7 @@ func TestStartSessionStoresOnlyTheHash(t *testing.T) {
 
 	created := sessionNow.Truncate(time.Millisecond)
 	want := domain.Session{
-		Hash: sum[:], UserID: uid, UserAgent: "curl/8",
+		Hash: sum[:], UserID: uid,
 		CreatedAt: created, LastSeenAt: created, ExpiresAt: created.Add(7 * 24 * time.Hour),
 	}
 	sameSession(t, "returned session", s, want)
@@ -152,65 +151,13 @@ func TestStartSessionTokensAreDistinct(t *testing.T) {
 func TestStartSessionUnknownUser(t *testing.T) {
 	repos, _ := newSessionStore(t)
 	for _, id := range []string{"000000000000000000000000", "no-such-user"} {
-		raw, _, err := StartSession(context.Background(), repos.Sessions, id, "ua", sessionNow)
+		raw, _, err := StartSession(context.Background(), repos.Sessions, id, sessionNow)
 		if !errors.Is(err, domain.ErrNotFound) {
 			t.Errorf("StartSession for user %q = %v, want ErrNotFound", id, err)
 		}
 		if raw != "" {
 			t.Errorf("StartSession for user %q returned a cookie value with its error", id)
 		}
-	}
-}
-
-func TestStartSessionCleansTheUserAgent(t *testing.T) {
-	repos, uid := newSessionStore(t)
-	for _, c := range []struct {
-		name, ua, want string
-	}{
-		{"too long", strings.Repeat("é", 400), strings.Repeat("é", domain.UserAgentMax)},
-		{"invalid utf-8", "ab\xff\xfecd", "ab\ufffdcd"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			raw, s, err := StartSession(context.Background(), repos.Sessions, uid, c.ua, sessionNow)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if s.UserAgent != c.want {
-				t.Errorf("returned user agent = %q, want %q", s.UserAgent, c.want)
-			}
-			if got := stored(t, repos.Sessions, raw).UserAgent; got != c.want {
-				t.Errorf("stored user agent = %q, want %q", got, c.want)
-			}
-		})
-	}
-}
-
-func TestCleanUserAgent(t *testing.T) {
-	uaMax := domain.UserAgentMax
-	for _, c := range []struct {
-		name, ua, want string
-	}{
-		{"empty", "", ""},
-		{"short", "Mozilla/5.0", "Mozilla/5.0"},
-		{"exactly the maximum", strings.Repeat("a", uaMax), strings.Repeat("a", uaMax)},
-		{"one over", strings.Repeat("a", uaMax+1), strings.Repeat("a", uaMax)},
-		{"two-byte runes", strings.Repeat("é", uaMax+50), strings.Repeat("é", uaMax)},
-		{"four-byte runes", strings.Repeat("😀", uaMax+1), strings.Repeat("😀", uaMax)},
-		{"cut falls between runes", strings.Repeat("a", uaMax-1) + "é😀tail", strings.Repeat("a", uaMax-1) + "é"},
-		{"invalid byte", "ab\xffcd", "ab\ufffdcd"},
-		{"a run of invalid bytes is one replacement", "ab\xff\xfe\xfdcd", "ab\ufffdcd"},
-		{"truncated rune", "ab\xc3", "ab\ufffd"},
-		{"invalid bytes and over long", "\xff" + strings.Repeat("é", uaMax+10), "\ufffd" + strings.Repeat("é", uaMax-1)},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			got := cleanUserAgent(c.ua)
-			if got != c.want {
-				t.Errorf("cleanUserAgent = %q, want %q", got, c.want)
-			}
-			if !utf8.ValidString(got) || utf8.RuneCountInString(got) > uaMax {
-				t.Errorf("result is not valid UTF-8 of at most %d runes", uaMax)
-			}
-		})
 	}
 }
 
@@ -271,7 +218,7 @@ func TestResolveSessionMaxLifetimeEvenWhenStoredExpiryIsLater(t *testing.T) {
 			t.Fatal(err)
 		}
 		err = repos.Sessions.Create(context.Background(), domain.Session{
-			Hash: hash, UserID: uid, UserAgent: "ua",
+			Hash: hash, UserID: uid,
 			CreatedAt: created, LastSeenAt: created.Add(29 * 24 * time.Hour), ExpiresAt: created.Add(40 * 24 * time.Hour),
 		})
 		if err != nil {
@@ -535,7 +482,7 @@ func fakeSession(t *testing.T, mutate func(*domain.Session)) (string, domain.Ses
 	}
 	created := sessionNow.Truncate(time.Millisecond)
 	s := domain.Session{
-		Hash: hash, UserID: "u1", UserAgent: "ua",
+		Hash: hash, UserID: "u1",
 		CreatedAt: created, LastSeenAt: created, ExpiresAt: created.Add(SessionIdleTimeout),
 	}
 	if mutate != nil {
@@ -626,7 +573,7 @@ func TestStartAndEndSessionStoreFailures(t *testing.T) {
 	ctx := context.Background()
 
 	store := &fakeSessions{t: t, create: func(domain.Session) error { return errBoom }}
-	raw, s, err := StartSession(ctx, store, "u1", "ua", sessionNow)
+	raw, s, err := StartSession(ctx, store, "u1", sessionNow)
 	if !errors.Is(err, errBoom) {
 		t.Errorf("StartSession = %v, want the store's error", err)
 	}
