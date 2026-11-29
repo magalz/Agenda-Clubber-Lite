@@ -4,7 +4,7 @@ title: "Ciclo de Vida de Contas e Política de Autenticação"
 status: accepted
 date: 2026-11-26
 superseded_by: null
-issues: [ACL-126, ACL-127, ACL-41, ACL-132, ACL-145, ACL-146, ACL-147, ACL-148, ACL-159]
+issues: [ACL-126, ACL-127, ACL-41, ACL-132, ACL-145, ACL-146, ACL-147, ACL-148, ACL-159, ACL-164]
 scope: [internal/accounts, internal/auth, internal/domain, internal/web]
 ---
 
@@ -42,7 +42,7 @@ Decisões específicas do backlog SecOps sobre enumeração de coletivos no cada
 
 ### 4. Sessões e Cookies (`internal/auth/session.go`, `internal/web/auth.go`)
 - **Cookie:** nome `__Host-acl_session`, `HttpOnly: true`, `Secure: true` (em todos os ambientes, exigido pelo prefixo `__Host-`), `SameSite: Lax`, `Path: "/"`, sem `Domain`. Cada resposta emite no máximo um cabeçalho `Set-Cookie` para a sessão.
-- **Armazenamento e rotação:** tokens têm 32 bytes aleatórios (`base64url` estrito sem padding) e apenas o hash SHA-256 (`TokenHashLen = 32`) é persistido. Todo `signIn` encerra a sessão anterior do cookie antes de criar a nova (prevenção de fixação de sessão). `User-Agent` é sanitizado para UTF-8 válido e truncado em até `UserAgentMax = 300` runas.
+- **Armazenamento e rotação:** tokens têm 32 bytes aleatórios (`base64url` estrito sem padding) e apenas o hash SHA-256 (`TokenHashLen = 32`) é persistido. Todo `signIn` encerra a sessão anterior do cookie antes de criar a nova (prevenção de fixação de sessão). A sessão guarda só o hash, a pessoa e os três horários (`CreatedAt`, `LastSeenAt`, `ExpiresAt`): não registra o `User-Agent` do navegador. Nada o lia, então a LGPD não lhe daria base legal (`ACL-164`).
 - **Validade deslizante e teto absoluto:** a sessão expira após **7 dias de inatividade** (`SessionIdleTimeout = 7 * 24 * time.Hour`), com teto absoluto de **30 dias a partir da criação** (`SessionMaxLifetime = 30 * 24 * time.Hour`). A atualização de `LastSeenAt` e `ExpiresAt` ocorre no máximo a cada **5 minutos** (`SessionTouchInterval = 5 * time.Minute`) e nunca ultrapassa o teto de 30 dias.
 - **Revogação automática:** se o usuário não existir mais ou deixar de estar `UserStatusActive`, `loadSession` encerra a sessão no banco e limpa o cookie imediatamente.
 
@@ -95,7 +95,7 @@ Todos os limitadores usam janela fixa em memória (`auth.Limiter`) com teto de `
   - `internal/domain/rules_test.go`: `TestUserValidate` (aceite dos termos), `TestTokenValidate`, `TestSessionValidate`, `TestNormalizeEmail`, `TestTextProblem`
 - **Política de senha, tokens, sessões e rate limit:**
   - `internal/auth/password_test.go`: `TestPolicyConstants`, `TestRulesOrder`, `TestRuleLabels`, `TestCheckPolicy`, `TestHashPasswordFormat`, `TestVerifyPassword`, `TestVerifyPasswordRejectsBadHashes`, `TestMatchesAny`, `TestDummyVerifyDoesTheWorkOfAVerify`, `TestArgon2ConcurrencyLimited`, `TestArgon2PanicReleasesSlot`, `TestPasswordExpired`, `TestDaysUntilExpiry`, `TestExpiryWarning`
-  - `internal/auth/session_test.go`: `TestSessionConstants`, `TestStartSessionStoresOnlyTheHash`, `TestStartSessionCleansTheUserAgent`, `TestResolveSessionIdleExpiry`, `TestResolveSessionMaxLifetimeEvenWhenStoredExpiryIsLater`, `TestResolveSessionWritesAtMostEveryFiveMinutes`, `TestResolveSessionSlideNeverPassesThirtyDays`, `TestRevokeOtherSessionsKeepsExactlyOne`, `TestMalformedCookieValueNeverReachesTheStore`
+  - `internal/auth/session_test.go`: `TestSessionConstants`, `TestStartSessionStoresOnlyTheHash`, `TestResolveSessionIdleExpiry`, `TestResolveSessionMaxLifetimeEvenWhenStoredExpiryIsLater`, `TestResolveSessionWritesAtMostEveryFiveMinutes`, `TestResolveSessionSlideNeverPassesThirtyDays`, `TestRevokeOtherSessionsKeepsExactlyOne`, `TestMalformedCookieValueNeverReachesTheStore`
   - `internal/auth/token_test.go`: `TestNewTokenRoundTrip`, `TestNewTokenDistinct`, `TestHashTokenRejectsMalformed`
   - `internal/auth/limiter_test.go`: `TestLimiterStopsAtTheLimit`, `TestLimiterWindowStartsAtTheFirstHitAndDoesNotSlide`, `TestLimiterBlockedAsksWithoutCharging`, `TestLimiterSweepsEndedWindows`, `TestLimiterFailsClosedForNewKeysAtTheCap`
 - **Serviços de conta (`internal/accounts`):**

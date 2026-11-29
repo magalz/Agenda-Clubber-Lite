@@ -225,7 +225,7 @@ Database tests need `MONGO_TEST_URI`, a single-node replica set URI with `direct
 
 CI runs `test` (with `govulncheck@v1.10.0`), `browser` and `image` (`.github/workflows/ci.yml`) and `secret-scan` (`.github/workflows/betterleaks.yml`). The ruleset on `main` requires a pull request and those four checks, and forbids force-push and deletion.
 
-A dev database created before the account-lock fields were dropped can clear them with `db.users.updateMany({}, {$unset: {failed_logins: "", locked_until: ""}})` in `mongosh`, or be recreated with its volume.
+A dev database created before the account-lock fields were dropped can clear them with `db.users.updateMany({}, {$unset: {failed_logins: "", locked_until: ""}})` in `mongosh`, or be recreated with its volume. One from before sessions stopped recording the browser user-agent also needs `db.sessions.deleteMany({})`: the old sessions carry a `user_agent` field that the `sessions` validator (`additionalProperties: false`) refuses on their next update. Production starts with no sessions and needs neither.
 
 ---
 

@@ -480,6 +480,12 @@ Só para um banco **de desenvolvimento** criado antes de os campos de bloqueio d
 db.users.updateMany({}, {$unset: {failed_logins: "", locked_until: ""}})
 ```
 
+O mesmo vale para as sessões criadas antes de a aplicação parar de registrar o `User-Agent` do navegador (`ACL-164`): elas carregam o campo `user_agent`, que o validador de `sessions` (`additionalProperties: false`) recusa na próxima atualização da sessão. Num banco de desenvolvimento antigo, apague as sessões (todas as pessoas entram de novo); a produção começa sem sessões e **não precisa** disto:
+
+```js
+db.sessions.deleteMany({})
+```
+
 ## 9. Troca de segredos
 
 Nenhum segredo é escrito neste repositório, no histórico do shell, em argumentos de comando ou em chat. Os valores ficam nos três arquivos de ambiente do compose (`.env`, `.env.mongo` e `.env.tunnel`, modo `0600`) e nos arquivos de `<pasta-de-segredos>` (`0400`), como descritos em [production-runbook.md](production-runbook.md). Ao trocar, use um editor para colar o valor. Um contêiner só lê o arquivo de ambiente quando é criado: por isso cada linha abaixo recria o serviço com `--force-recreate`.
