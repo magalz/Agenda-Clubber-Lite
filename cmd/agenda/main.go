@@ -258,6 +258,10 @@ var cleanupInterval = time.Hour
 // outboxRetention is how long the cleanup keeps a sent or given-up email (BDR-006).
 const outboxRetention = 30 * 24 * time.Hour
 
+// auditRetentionMonths is how many calendar months the cleanup keeps an audit
+// entry (LGPD retention period decided by the PO).
+const auditRetentionMonths = 12
+
 // dailyInterval is how often serve sends password expiry reminders; a variable
 // so a test can shorten it.
 var dailyInterval = 24 * time.Hour

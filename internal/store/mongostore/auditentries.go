@@ -2,6 +2,7 @@ package mongostore
 
 import (
 	"context"
+	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -49,4 +50,9 @@ func (r auditEntries) List(ctx context.Context, limit int) ([]domain.AuditEntry,
 		list[i] = d.auditEntry()
 	}
 	return list, nil
+}
+
+// DeleteBefore is a stub.
+func (r auditEntries) DeleteBefore(ctx context.Context, cutoff time.Time) (int, error) {
+	return 0, nil
 }

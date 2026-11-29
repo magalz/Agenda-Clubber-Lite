@@ -372,6 +372,10 @@ type AuditEntries interface {
 	// List returns the newest entries first (At descending, then ID descending),
 	// at most limit of them, with limit clamped to the range 1 to ListLimitMax.
 	List(ctx context.Context, limit int) ([]AuditEntry, error)
+
+	// DeleteBefore deletes the entries whose At is before cutoff and returns how
+	// many it deleted. An entry at cutoff exactly stays.
+	DeleteBefore(ctx context.Context, cutoff time.Time) (int, error)
 }
 
 // Outbox stores the emails waiting to be sent. A worker claims messages, sends
