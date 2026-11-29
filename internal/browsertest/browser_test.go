@@ -259,6 +259,9 @@ func TestBrowserSignupAcceptanceUnlocksAtTheEndOfTheText(t *testing.T) {
 		chromedp.Click(`input[name="role"][value="owner"]`),
 		chromedp.Click(box),
 		chromedp.Click(`button[type="submit"]`),
+		// The form page has an h1.panel__title too: wait for the form to go, so the title read below runs
+		// on the page the POST answers and not on the one that is navigating away.
+		chromedp.WaitNotPresent(`form[action="/cadastro"]`),
 		chromedp.WaitVisible(`h1.panel__title`),
 	); err != nil {
 		t.Fatalf("fill and submit the sign-up: %v", err)
