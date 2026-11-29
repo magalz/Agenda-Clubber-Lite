@@ -4,7 +4,7 @@ title: "Coletivos, Papéis, Governança e Fluxos de Aprovação"
 status: accepted
 date: 2026-11-26
 superseded_by: null
-issues: [ACL-126, ACL-127]
+issues: [ACL-126, ACL-127, ACL-139]
 scope: [internal/approvals, internal/domain, internal/web]
 ---
 
@@ -60,8 +60,8 @@ O Agenda Clubber Lite organiza o acesso e a autoria de eventos em torno de colet
   - `EventsBlocked`: impede Administradores do coletivo de criar/editar eventos (o Admin do site não é bloqueado; detalhes completos em `BDR-005`).
   - `Locked`: congela membros e nome — recusa `OwnerApproveJoin`, `RejectJoin` por Administrador, `Promote`, `Demote`, `RenameCollective`, `RequestJoin` e entrada no cadastro com `ErrLocked` (`409`), além de excluir o coletivo de `Collectives.SearchApproved` (autocomplete). **Não** impede decisões do Admin em `AdminApproveJoin` ou `RejectJoin`.
 - **Bloqueio e desbloqueio de conta (`BlockAccount`, `UnblockAccount`):**
-  - `BlockAccount` (`POST /admin/conta/bloquear`): muda conta `active` → `disabled`, encerra imediatamente todas as sessões (`Sessions.DeleteForUser(ctx, person.ID, nil)`) e audita `AuditAccountBlocked`. Impede autobloqueio (`ErrSelf`, `409`). Não envia e-mail e preserva coletivos/pedidos.
-  - `UnblockAccount` (`POST /admin/conta/desbloquear`): muda conta `disabled` → `active` e audita `AuditAccountUnblocked`, sem e-mail.
+  - `BlockAccount` (`POST /admin/conta/bloquear`): muda conta `active` → `disabled`, encerra imediatamente todas as sessões (`Sessions.DeleteForUser(ctx, person.ID, nil)`), apaga todos os tokens da conta (`Tokens.DeleteForUser`: confirmação de e-mail, redefinição de senha e troca de e-mail ainda não usados) na mesma transação e audita `AuditAccountBlocked`. Impede autobloqueio (`ErrSelf`, `409`). Não envia e-mail e preserva coletivos/pedidos. Motivo dos tokens (ACL-139, revisão final de 2026-11-28): um link emitido antes do bloqueio não pode voltar a funcionar depois do desbloqueio.
+  - `UnblockAccount` (`POST /admin/conta/desbloquear`): muda conta `disabled` → `active` e audita `AuditAccountUnblocked`, sem e-mail. Não restaura as sessões nem os tokens apagados no bloqueio: a pessoa entra de novo e pede novos links.
 
 ### 6. Ocultação 404 de `/coletivo/:id` e Serialização Transacional
 - **Ocultação 404:** `GET /coletivo/:id` e todas as rotas `POST /coletivo/:id/*` respondem com `answerNotFound` (`404`, idêntico a rota inexistente) para qualquer pessoa que não seja Administrador aprovado de um coletivo aprovado — incluindo estranhos, Membros, Administradores pendentes e **o próprio Admin do site** caso não seja Administrador daquele coletivo. `collectiveAct` verifica `Memberships.Get` antes mesmo de fazer parse do corpo do formulário.
@@ -81,7 +81,7 @@ O Agenda Clubber Lite organiza o acesso e a autoria de eventos em torno de colet
   - `internal/domain/rules_test.go`: `TestCollectiveValidate`, `TestMembershipValidate`, `TestNameKey`, `TestCleanCollectiveName`, `TestMsgCollectiveKind`
 - **Serviços de aprovação e governança (`internal/approvals`):**
   - `internal/approvals/approvals_test.go`: `TestSentinelErrorsAreDistinct`, `TestCollectivePath`, `TestRoleLabel`, `TestCheckReason`, `TestCheckReasonMessages`, `TestRequireActive`, `TestRequireAdmin`, `TestRequireOwner`
-  - `internal/approvals/accounts_test.go`: `TestApproveAccount`, `TestApprovePerson`, `TestApprovePersonSkipsWhatIsNotOpen`, `TestApprovePersonActive`, `TestApprovePersonNothingToDecide`, `TestApprovePersonSkipsForeignPendingCollective`, `TestRejectAccount`, `TestRejectAccountSkipsForeignPendingCollective`, `TestApprovePersonConcurrent`, `TestApproveAndRejectAccountConcurrent`, `TestBlockAccount`, `TestBlockAccountAnotherAdmin`, `TestBlockAccountRefused`, `TestUnblockAccount`, `TestAdminQueue`
+  - `internal/approvals/accounts_test.go`: `TestApproveAccount`, `TestApprovePerson`, `TestApprovePersonSkipsWhatIsNotOpen`, `TestApprovePersonActive`, `TestApprovePersonNothingToDecide`, `TestApprovePersonSkipsForeignPendingCollective`, `TestRejectAccount`, `TestRejectAccountSkipsForeignPendingCollective`, `TestApprovePersonConcurrent`, `TestApproveAndRejectAccountConcurrent`, `TestBlockAccount`, `TestBlockAccountAnotherAdmin`, `TestBlockAccountRetiresTheTokens`, `TestBlockAccountRefused`, `TestUnblockAccount`, `TestAdminQueue`
   - `internal/approvals/collectives_test.go`: `TestApproveCollective`, `TestApproveCollectiveCreatorWithoutOwnerSide`, `TestApproveCollectiveConcurrent`, `TestRejectCollective`, `TestRejectCollectiveCreatorDeleted`, `TestApproveAndRejectCollectiveConcurrent`, `TestSetCollectiveBlocks`, `TestSetCollectiveBlocksNoChange`, `TestSetCollectiveBlocksOnPendingCollective`
   - `internal/approvals/joins_test.go`: `TestAdminApproveJoin`, `TestOwnerApproveJoin`, `TestJoinDecisionsInEitherOrder`, `TestAdminAndOwnerApproveJoinConcurrent`, `TestRejectJoin`, `TestAdminDecisionsIgnoreTheLock`, `TestPromote`, `TestPromoteRefusesInactiveTarget`, `TestDemote`, `TestDemoteLastAdministrador`, `TestDemoteConcurrent`, `TestCollectiveView`, `TestCollectiveViewRefused`, `TestCollectivePageIsMaster`
   - `internal/approvals/requests_test.go`: `TestRequestJoin`, `TestRequestJoinRefused`, `TestRequestJoinConcurrentSamePerson`, `TestRequestCollective`, `TestRequestCollectiveNameTaken`, `TestRequestCollectiveConcurrentSameName`, `TestRenameCollective`, `TestRenameCollectiveSameKey`, `TestRenameCollectiveNoChange`, `TestRenameCollectiveConcurrent`
