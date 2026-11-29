@@ -640,3 +640,25 @@ func TestConfigHasNoDataDir(t *testing.T) {
 		t.Error("Config.DataDir exists, want it removed")
 	}
 }
+
+// The two refused prefixes get messages that say what is wrong with each.
+func TestLoadTrustedProxyCIDRsRefusalMessages(t *testing.T) {
+	tests := []struct {
+		name, cidr, want string
+	}{
+		{"/0", "0.0.0.0/0", "a /0 prefix is refused"},
+		{"IPv4-mapped /96", "::ffff:0.0.0.0/96", "an IPv4-mapped IPv6 prefix of /96 or shorter is refused"},
+		{"IPv4-mapped /90", "::ffff:0.0.0.0/90", "an IPv4-mapped IPv6 prefix of /96 or shorter is refused"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Load(getenvOf(withMongo("TRUSTED_PROXY_CIDRS", tt.cidr)...))
+			if err == nil || !strings.Contains(err.Error(), "TRUSTED_PROXY_CIDRS: "+tt.want) {
+				t.Fatalf("Load error = %v, want one saying %q", err, tt.want)
+			}
+			if strings.Contains(tt.want, "IPv4") && strings.Contains(err.Error(), "/0 prefix") {
+				t.Errorf("Load error = %v, must not call an IPv4-mapped prefix a /0 prefix", err)
+			}
+		})
+	}
+}

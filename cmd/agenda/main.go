@@ -388,13 +388,13 @@ func dailyLoop(ctx context.Context, log *slog.Logger, store domain.Store, origin
 }
 
 // guard runs fn and reports whether it returned. A panic is logged at Error with
-// the job's name, the panic value and the stack, and the caller goes on: a bug in
-// one pass of a job must not take the process down. The value is logged with
-// fmt.Sprint and nothing else of the job's data is.
+// the job's name, the panic value's Go type and the stack, and the caller goes
+// on: a bug in one pass of a job must not take the process down. The value
+// itself is never logged: it may be formatted from personal data.
 func guard(log *slog.Logger, job string, fn func()) (ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Error("job panicked", "job", job, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+			log.Error("job panicked", "job", job, "panic_type", fmt.Sprintf("%T", r), "stack", string(debug.Stack()))
 		}
 	}()
 	fn()
@@ -418,39 +418,32 @@ func purgeLoop(ctx context.Context, log *slog.Logger, repos domain.Repos) {
 
 // purgeExpired deletes the expired sessions, the used or expired tokens and the
 // emails sent or given up more than outboxRetention ago, and the audit entries
-// older than auditRetentionMonths. The four are
-// independent: a failure of one does not skip the others. Each logs the number it
-// removed at Info, also when it is 0, or its failure at Error; a failure caused
-// by the shutdown is not logged.
+// older than auditRetentionMonths. The four are independent and each runs under
+// its own guard: a failure or a panic of one does not skip the others. Each logs
+// the number it removed at Info, also when it is 0, or its failure at Error; a
+// failure caused by the shutdown is not logged.
 func purgeExpired(ctx context.Context, log *slog.Logger, repos domain.Repos) {
 	now := time.Now().UTC()
-	sessions, sessionsErr := repos.Sessions.DeleteExpired(ctx, now)
-	tokens, tokensErr := repos.Tokens.DeleteExpired(ctx, now)
-	emails, emailsErr := repos.Outbox.DeleteFinishedBefore(ctx, now.Add(-outboxRetention))
-	audit, auditErr := repos.AuditEntries.DeleteBefore(ctx, now.AddDate(0, -auditRetentionMonths, 0))
-	if ctx.Err() != nil {
-		return
+	step := func(name, what string, run func() (int, error)) {
+		guard(log, "cleanup: "+name, func() {
+			n, err := run()
+			switch {
+			case ctx.Err() != nil:
+			case err != nil:
+				log.Error("cleanup: removing "+what+" failed", "err", err)
+			default:
+				log.Info("cleanup: "+what+" removed", "count", n)
+			}
+		})
 	}
-	if sessionsErr != nil {
-		log.Error("cleanup: removing expired sessions failed", "err", sessionsErr)
-	} else {
-		log.Info("cleanup: expired sessions removed", "count", sessions)
-	}
-	if tokensErr != nil {
-		log.Error("cleanup: removing expired tokens failed", "err", tokensErr)
-	} else {
-		log.Info("cleanup: expired tokens removed", "count", tokens)
-	}
-	if emailsErr != nil {
-		log.Error("cleanup: removing finished emails failed", "err", emailsErr)
-	} else {
-		log.Info("cleanup: finished emails removed", "count", emails)
-	}
-	if auditErr != nil {
-		log.Error("cleanup: removing old audit entries failed", "err", auditErr)
-	} else {
-		log.Info("cleanup: old audit entries removed", "count", audit)
-	}
+	step("sessions", "expired sessions", func() (int, error) { return repos.Sessions.DeleteExpired(ctx, now) })
+	step("tokens", "expired tokens", func() (int, error) { return repos.Tokens.DeleteExpired(ctx, now) })
+	step("outbox", "finished emails", func() (int, error) {
+		return repos.Outbox.DeleteFinishedBefore(ctx, now.Add(-outboxRetention))
+	})
+	step("audit", "old audit entries", func() (int, error) {
+		return repos.AuditEntries.DeleteBefore(ctx, now.AddDate(0, -auditRetentionMonths, 0))
+	})
 }
 
 // newLogger logs JSON in production and text in development.
