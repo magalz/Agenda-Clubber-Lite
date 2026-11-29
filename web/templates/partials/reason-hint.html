@@ -1,0 +1,4 @@
+{{/* reason-hint: the guidance under a "motivo" field, in one place for every reason form. Call it with the id of the field's textarea:
+     {{template "reason-hint" "<textarea id>"}}. The hint's id is that id plus "-dica", so it is unique wherever the field is; the
+     textarea points at it with aria-describedby="<textarea id>-dica". CSS: hint (components.css). */}}
+{{define "reason-hint"}}<p class="hint" id="{{.}}-dica">escreva só o necessário. não inclua e-mail, telefone, dados de outras pessoas nem informações íntimas. a pessoa pode pedir para ver este texto.</p>{{end}}
