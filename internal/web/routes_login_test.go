@@ -27,7 +27,7 @@ const (
 // the one and the same message (loginMsgFailed), so the block does not tell that
 // an e-mail is registered.
 const (
-	loginMsgFailed          = "e-mail ou senha incorretos. depois de 5 tentativas erradas, esta conexão espera 15 minutos."
+	loginMsgFailed          = "e-mail ou senha incorretos. depois de 5 tentativas erradas, esta conexão espera até 15 minutos."
 	loginMsgPendingEmail    = "confirme seu e-mail antes de entrar."
 	loginMsgPendingApproval = "seu cadastro aguarda a aprovação do admin. você recebe um e-mail quando for aprovado."
 	loginMsgDisabled        = "esta conta está desativada. fale com "
