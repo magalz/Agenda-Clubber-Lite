@@ -130,7 +130,7 @@ func (a *App) adminCards(queue []approvals.PersonCard) []adminCard {
 	for i, p := range queue {
 		card := adminCard{
 			UserID: p.User.ID, Name: p.User.Name, Email: p.User.Email,
-			Phone: p.User.Phone, WhatsApp: p.User.PhoneIsWhatsApp,
+			Phone: fmtPhone(p.User.Phone), WhatsApp: p.User.PhoneIsWhatsApp,
 			Pending: p.AccountPending(), Status: adminStatusActive,
 			Registered: fmtDate(p.User.CreatedAt, a.Cfg.Location),
 			HeadingID:  next("pessoa"), ReasonID: next("motivo"),
