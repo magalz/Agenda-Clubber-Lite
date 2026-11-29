@@ -52,7 +52,12 @@ func (r auditEntries) List(ctx context.Context, limit int) ([]domain.AuditEntry,
 	return list, nil
 }
 
-// DeleteBefore is a stub.
+// DeleteBefore deletes, in one DeleteMany, the entries made before the cutoff.
+// It uses the at_desc_id_desc index, whose first key is at.
 func (r auditEntries) DeleteBefore(ctx context.Context, cutoff time.Time) (int, error) {
-	return 0, nil
+	res, err := r.coll().DeleteMany(ctx, bson.M{"at": bson.M{"$lt": cutoff}})
+	if err != nil {
+		return 0, wrap("delete old audit entries", err)
+	}
+	return int(res.DeletedCount), nil
 }
