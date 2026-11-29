@@ -27,7 +27,7 @@ const (
 
 	passwordMsgDone         = "senha alterada. as outras sessões foram encerradas."
 	passwordMsgExpired      = "sua senha venceu: ela vale por 90 dias. crie uma nova para continuar."
-	passwordMsgLocked       = "muitas tentativas de senha incorreta desta conexão. espere 15 minutos."
+	passwordMsgLocked       = "muitas tentativas de senha incorreta desta conexão. espere até 15 minutos."
 	passwordMsgWrongCurrent = "senha atual incorreta"
 	passwordMsgRequired     = "campo obrigatório"
 	passwordMsgPolicy       = "requisitos da senha:"
