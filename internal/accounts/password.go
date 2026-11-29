@@ -23,6 +23,15 @@ const changeMsgWrongCurrent = "senha atual incorreta"
 // written for it.
 var ErrWrongCurrentPassword = errors.New("accounts: wrong current password")
 
+// wrongCurrentPassword is the error of a current password that does not match:
+// the field error joined to ErrWrongCurrentPassword. Every flow that checks the
+// current password returns it.
+func wrongCurrentPassword() error {
+	var fe domain.FieldErrors
+	fe.Add("current_password", changeMsgWrongCurrent)
+	return errors.Join(ErrWrongCurrentPassword, fe.Err())
+}
+
 // passwordHashPassword hashes the new password; a variable so a test can count
 // the calls.
 var passwordHashPassword = auth.HashPassword
@@ -60,8 +69,7 @@ func ChangePassword(ctx context.Context, store domain.Store, userID, keepSession
 		return fmt.Errorf("accounts: change password: check current password: %w", err)
 	}
 	if !ok {
-		fe.Add("current_password", changeMsgWrongCurrent)
-		return errors.Join(ErrWrongCurrentPassword, fe.Err())
+		return wrongCurrentPassword()
 	}
 
 	newHash, err := passwordHashPassword(password)

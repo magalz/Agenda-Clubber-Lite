@@ -80,9 +80,7 @@ func RequestEmailChange(ctx context.Context, store domain.Store, origin string, 
 		return fmt.Errorf("accounts: request email change: check current password: %w", err)
 	}
 	if !ok {
-		var fe domain.FieldErrors
-		fe.Add("current_password", changeMsgWrongCurrent)
-		return errors.Join(ErrWrongCurrentPassword, fe.Err())
+		return wrongCurrentPassword()
 	}
 	if email == actor.Email {
 		return domain.FieldErrors{"email": profileMsgOwnEmail}
