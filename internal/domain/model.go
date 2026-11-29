@@ -186,13 +186,12 @@ func (a AuditAction) Valid() bool {
 
 // Field limits shared by the rules and by the backends. Lengths count runes.
 const (
-	UserNameMin  = 1
-	UserNameMax  = 120
-	EmailMin     = 3
-	EmailMax     = 254
-	PhoneMin     = 10 // digits
-	PhoneMax     = 11 // digits
-	UserAgentMax = 300
+	UserNameMin = 1
+	UserNameMax = 120
+	EmailMin    = 3
+	EmailMax    = 254
+	PhoneMin    = 10 // digits
+	PhoneMax    = 11 // digits
 
 	CollectiveNameMin = 2
 	CollectiveNameMax = 80
@@ -334,7 +333,6 @@ type Session struct {
 	CreatedAt  time.Time
 	LastSeenAt time.Time
 	ExpiresAt  time.Time
-	UserAgent  string
 }
 
 // OutboxMessage is an email waiting to be sent.

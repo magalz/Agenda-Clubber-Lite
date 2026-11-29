@@ -38,7 +38,7 @@ func passwordCountHashes(t *testing.T) *int {
 // passwordStart opens a session for the user and returns its raw cookie value.
 func passwordStart(t *testing.T, s domain.Store, userID string) string {
 	t.Helper()
-	raw, _, err := auth.StartSession(t.Context(), s.Repos().Sessions, userID, "test-agent", testNow)
+	raw, _, err := auth.StartSession(t.Context(), s.Repos().Sessions, userID, testNow)
 	if err != nil {
 		t.Fatalf("StartSession: %v", err)
 	}
