@@ -311,7 +311,7 @@ Para cada versão nova. Aqui o dump avulso de antes serve para a reversão (seç
 4. **Suba** recriando o contêiner da aplicação, para ele sair da imagem antiga: `cd <pasta-do-compose> && podman compose -f compose.prod.yml up -d --force-recreate app`.
 5. **Observe o log** do passo do schema e da subida: `podman compose -f compose.prod.yml logs --tail=100 app`. Erro de `create collection`, `update the validator` ou `create the indexes` aparece aí e a aplicação não sobe (`internal/store/mongostore/schema.go`).
 6. **Teste de fumaça** do runbook.
-7. Quando a versão nova estiver confirmada, **apague o dump de pré-atualização e a tag**: ele contém dados pessoais e está fora da rotação semanal. O sugerido é uma semana depois; **nunca passe de 14 dias da atualização**, que é o prazo que o Aviso de Privacidade promete para as cópias de segurança. Se houver um pedido de exclusão no período, apague-o também ou refaça o dump.
+7. Quando a versão nova estiver confirmada, **apague o dump de pré-atualização e a tag**: ele contém dados pessoais e está fora da rotação semanal. O prazo é de **7 dias depois da atualização** (decisão do dono em 2026-11-28); em nenhum caso passe de 14 dias, que é o prazo que o Aviso de Privacidade promete para as cópias de segurança. Se houver um pedido de exclusão no período, apague-o também ou refaça o dump.
 
 Todos os comandos desta seção: `não validado: conferir no primeiro deploy`.
 
