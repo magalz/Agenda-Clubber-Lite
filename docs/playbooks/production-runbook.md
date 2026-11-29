@@ -225,6 +225,7 @@ Notas:
 - O `cloudflared` usa o token do Tunnel: a rota (`app:8120`) é configurada no painel Cloudflare (seção 7), não neste arquivo.
 - O `app` roda como `nonroot` da imagem distroless, sem shell. Comandos do binário vão por `podman compose -f compose.prod.yml exec app /app/agenda <comando>`.
 - `Z` no bind do keyFile é para hosts com SELinux; se o host não usa, o rótulo é ignorado. `não validado: conferir no primeiro deploy`.
+- Os arquivos de configuração do backup e do restore (`secrets/mongo-backup.yml` e `secrets/mongo-restore.yml`) **não** estão neste compose: eles são criados e montados no serviço `mongo` quando o backup é configurado ([`production-operations.md`](production-operations.md), seção 2.2).
 
 ## 5. MongoDB
 
