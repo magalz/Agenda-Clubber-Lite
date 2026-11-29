@@ -9,7 +9,7 @@ Funcionalidade: Ciclo de Vida de Contas e Política de Autenticação
     Então o sistema redireciona para "/cadastro/enviado" e enfileira o e-mail "verify_email" na Outbox com saudação fixa "Olá!" sem o nome submetido
     E ao abrir "GET /confirmar?token=<token>" o token não é consumido
     Quando o visitante confirma o e-mail em "POST /confirmar"
-    Então a conta passa para "pending_approval" e o Admin recebe notificação "admin_new_signup"
+    Então a conta passa para "pending_approval" e o Admin recebe a notificação "admin_new_signup" com o assunto "Novo cadastro para analisar", sem o nome, o e-mail, o telefone nem o coletivo da pessoa
     Quando o Admin aprova tudo em "POST /admin/pessoa/aprovar-tudo"
     Então a conta e o coletivo ficam aprovados e o usuário consegue autenticar em "POST /entrar" e acessar "GET /" com status 200
 

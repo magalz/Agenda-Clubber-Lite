@@ -4,7 +4,7 @@ title: "Ciclo de Vida de Contas e Política de Autenticação"
 status: accepted
 date: 2026-11-26
 superseded_by: null
-issues: [ACL-126, ACL-127, ACL-41, ACL-132, ACL-145, ACL-146, ACL-147, ACL-148, ACL-159]
+issues: [ACL-126, ACL-127, ACL-41, ACL-132, ACL-145, ACL-146, ACL-147, ACL-148, ACL-159, ACL-164, ACL-177]
 scope: [internal/accounts, internal/auth, internal/domain, internal/web]
 ---
 
@@ -29,7 +29,7 @@ Decisões específicas do backlog SecOps sobre enumeração de coletivos no cada
 
 ### 2. Confirmação de E-mail, Reenvio e Purga (`GET/POST /confirmar`, `POST /confirmar/reenviar`)
 - **Proteção contra scanners de e-mail:** `GET /confirmar?token=...` apenas renderiza o botão de confirmação com o token em campo oculto, sem consultar o banco nem consumir o token. Sem `token`, responde `400` com formulário de reenvio.
-- **Consumo do token (`ConfirmEmail`):** `POST /confirmar` consome o token (`Tokens.Consume`), promove a conta de `pending_email` para `pending_approval` (`Users.MarkEmailVerified`) e enfileira `TemplateAdminNewSignup` para todos os admins ativos, tudo em uma única `WithTx`. Sucesso redireciona para `/aguardando`.
+- **Consumo do token (`ConfirmEmail`):** `POST /confirmar` consome o token (`Tokens.Consume`), promove a conta de `pending_email` para `pending_approval` (`Users.MarkEmailVerified`) e enfileira `TemplateAdminNewSignup` para todos os admins ativos (um aviso fixo, sem nome, e-mail nem telefone de quem se cadastrou: regra no BDR-006, `ACL-177`), tudo em uma única `WithTx`. Sucesso redireciona para `/aguardando`.
 - **Reenvio silencioso (`ResendConfirmation`):** `POST /confirmar/reenviar` gera novo token de 24h (aposentando links anteriores não usados via `Tokens.Create`) apenas se a conta existir em `UserStatusPendingEmail`. Para qualquer outro endereço (malformado, inexistente ou em outro status), não faz nada e retorna a mesma mensagem neutra (`confirmMsgSent`).
 - **Purga automática após 7 dias (`PurgeUnconfirmedSignups`):** rotina diária (`dailyLoop`) remove contas em `UserStatusPendingEmail` criadas há mais de 7 dias, junto aos coletivos pendentes criados por elas (`Status == CollectiveStatusPending && CreatedBy == userID`), cada conta em sua própria `WithTx`. Não envia e-mail nem registra entrada de auditoria.
 
@@ -42,7 +42,7 @@ Decisões específicas do backlog SecOps sobre enumeração de coletivos no cada
 
 ### 4. Sessões e Cookies (`internal/auth/session.go`, `internal/web/auth.go`)
 - **Cookie:** nome `__Host-acl_session`, `HttpOnly: true`, `Secure: true` (em todos os ambientes, exigido pelo prefixo `__Host-`), `SameSite: Lax`, `Path: "/"`, sem `Domain`. Cada resposta emite no máximo um cabeçalho `Set-Cookie` para a sessão.
-- **Armazenamento e rotação:** tokens têm 32 bytes aleatórios (`base64url` estrito sem padding) e apenas o hash SHA-256 (`TokenHashLen = 32`) é persistido. Todo `signIn` encerra a sessão anterior do cookie antes de criar a nova (prevenção de fixação de sessão). `User-Agent` é sanitizado para UTF-8 válido e truncado em até `UserAgentMax = 300` runas.
+- **Armazenamento e rotação:** tokens têm 32 bytes aleatórios (`base64url` estrito sem padding) e apenas o hash SHA-256 (`TokenHashLen = 32`) é persistido. Todo `signIn` encerra a sessão anterior do cookie antes de criar a nova (prevenção de fixação de sessão). A sessão guarda só o hash, a pessoa e os três horários (`CreatedAt`, `LastSeenAt`, `ExpiresAt`): não registra o `User-Agent` do navegador. Nada o lia, então a LGPD não lhe daria base legal (`ACL-164`).
 - **Validade deslizante e teto absoluto:** a sessão expira após **7 dias de inatividade** (`SessionIdleTimeout = 7 * 24 * time.Hour`), com teto absoluto de **30 dias a partir da criação** (`SessionMaxLifetime = 30 * 24 * time.Hour`). A atualização de `LastSeenAt` e `ExpiresAt` ocorre no máximo a cada **5 minutos** (`SessionTouchInterval = 5 * time.Minute`) e nunca ultrapassa o teto de 30 dias.
 - **Revogação automática:** se o usuário não existir mais ou deixar de estar `UserStatusActive`, `loadSession` encerra a sessão no banco e limpa o cookie imediatamente.
 
@@ -95,7 +95,7 @@ Todos os limitadores usam janela fixa em memória (`auth.Limiter`) com teto de `
   - `internal/domain/rules_test.go`: `TestUserValidate` (aceite dos termos), `TestTokenValidate`, `TestSessionValidate`, `TestNormalizeEmail`, `TestTextProblem`
 - **Política de senha, tokens, sessões e rate limit:**
   - `internal/auth/password_test.go`: `TestPolicyConstants`, `TestRulesOrder`, `TestRuleLabels`, `TestCheckPolicy`, `TestHashPasswordFormat`, `TestVerifyPassword`, `TestVerifyPasswordRejectsBadHashes`, `TestMatchesAny`, `TestDummyVerifyDoesTheWorkOfAVerify`, `TestArgon2ConcurrencyLimited`, `TestArgon2PanicReleasesSlot`, `TestPasswordExpired`, `TestDaysUntilExpiry`, `TestExpiryWarning`
-  - `internal/auth/session_test.go`: `TestSessionConstants`, `TestStartSessionStoresOnlyTheHash`, `TestStartSessionCleansTheUserAgent`, `TestResolveSessionIdleExpiry`, `TestResolveSessionMaxLifetimeEvenWhenStoredExpiryIsLater`, `TestResolveSessionWritesAtMostEveryFiveMinutes`, `TestResolveSessionSlideNeverPassesThirtyDays`, `TestRevokeOtherSessionsKeepsExactlyOne`, `TestMalformedCookieValueNeverReachesTheStore`
+  - `internal/auth/session_test.go`: `TestSessionConstants`, `TestStartSessionStoresOnlyTheHash`, `TestResolveSessionIdleExpiry`, `TestResolveSessionMaxLifetimeEvenWhenStoredExpiryIsLater`, `TestResolveSessionWritesAtMostEveryFiveMinutes`, `TestResolveSessionSlideNeverPassesThirtyDays`, `TestRevokeOtherSessionsKeepsExactlyOne`, `TestMalformedCookieValueNeverReachesTheStore`
   - `internal/auth/token_test.go`: `TestNewTokenRoundTrip`, `TestNewTokenDistinct`, `TestHashTokenRejectsMalformed`
   - `internal/auth/limiter_test.go`: `TestLimiterStopsAtTheLimit`, `TestLimiterWindowStartsAtTheFirstHitAndDoesNotSlide`, `TestLimiterBlockedAsksWithoutCharging`, `TestLimiterSweepsEndedWindows`, `TestLimiterFailsClosedForNewKeysAtTheCap`
 - **Serviços de conta (`internal/accounts`):**
@@ -115,4 +115,4 @@ Todos os limitadores usam janela fixa em memória (`auth.Limiter`) com teto de `
   - `internal/web/mail_budget_test.go`: `TestAnonymousMailBudgetStopsSignup`, `TestAnonymousMailBudgetIsChargedAfterSignupValidation`, `TestAnonymousMailBudgetIsNotSpentByARefusedClient`, `TestAnonymousMailBudgetStopsResend`, `TestAnonymousMailBudgetStopsForgotPassword`, `TestAnonymousMailBudgetIsChargedWhetherOrNotAnEmailIsQueued`, `TestAnonymousMailBudgetDoesNotStopFlowsBehindALogin`
   - `internal/web/password_checklist_test.go`: `TestResetChecklistListsOnlyWhatTheClientCanTick`
   - `internal/web/routes_reset_test.go`: `TestResetGetShowsThePasswordFormWithoutTouchingTheStore`, `TestResetForgotAnswersTheSameForEveryAddress`, `TestResetGetDoesNotConsumeTheToken`, `TestResetPostChangesThePasswordAndEndsEverySession`, `TestResetPostFieldErrorsKeepTheLinkUsable`, `TestResetFlowKeepsTheTokenTheAddressAndThePasswordOutOfTheLogs`
-- **Cobertura BDD / UAT:** `@BDD-01-01` a `@BDD-01-21`, `UAT-S1` a `UAT-S4`.
+- **Cobertura BDD / UAT:** `@BDD-01-01` a `@BDD-01-21` e `@BDD-05-12`, `UAT-S1` a `UAT-S4`.

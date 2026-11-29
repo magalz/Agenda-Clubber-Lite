@@ -4,7 +4,7 @@ title: "Trilha de Auditoria e Notificações Transacionais"
 status: accepted
 date: 2026-11-26
 superseded_by: null
-issues: [ACL-32, ACL-37, ACL-38, ACL-48, ACL-126, ACL-127, ACL-142, ACL-144]
+issues: [ACL-32, ACL-37, ACL-38, ACL-48, ACL-126, ACL-127, ACL-142, ACL-144, ACL-170, ACL-171, ACL-177]
 scope: [internal/domain, internal/approvals, internal/events, internal/accounts, internal/mail, cmd/agenda]
 ---
 
@@ -48,6 +48,8 @@ A trilha de auditoria (`AuditEntry`) registra exclusivamente as **17 ações** d
 - **Snapshots sem e-mail:** cada `AuditEntry` guarda IDs e snapshots de nomes (`ActorName`, `UserName`, `CollectiveName`), **nunca** um endereço de e-mail. As referências não são checadas na escrita e nunca são apagadas ou modificadas se o usuário ou coletivo for excluído depois.
 - **Formato de detalhe em eventos:** `Detail` para `event_edited` e `event_deleted` segue estritamente `<Nome do Evento> · <dd/mm/aaaa>`, com a data de início formatada em `APP_TZ` (`events.DateLayout`).
 - **Limite de visualização:** `/admin/historico` exibe os **200** registros mais recentes (ordenados por `At` decrescente, desempate por `ID` decrescente); `Detail` e `Reason` têm teto de `domain.AuditTextMax = 500` caracteres.
+- **Retenção de 12 meses (`ACL-170`):** toda entrada é guardada por **12 meses corridos**, sem exceção por ação. `AuditEntries.DeleteBefore(ctx, cutoff)` apaga, em um único `DeleteMany` sobre `at` (índice `at_desc_id_desc`), as entradas com `At < cutoff` e devolve a contagem; uma entrada exatamente no corte permanece. A limpeza horária (`purgeExpired`, que roda também ao iniciar `serve`) usa `cutoff = agora − 12 meses` (`auditRetentionMonths`, `now.AddDate(0, -12, 0)`) e registra apenas a contagem (`"cleanup: old audit entries removed"`, `count`) ou a falha (`"cleanup: removing old audit entries failed"`, em `Error`); a falha desta etapa não impede as outras três (sessões, tokens, outbox). Entradas mais antigas que 12 meses somem de `/admin/historico` na limpeza seguinte. Decisão do PO de 2026-11-28, card ACL-170. Trocar o nome da pessoa nas entradas quando a conta é excluída **não** está feito: é o card de Backlog ACL-178.
+- **Texto livre do motivo (`ACL-171`):** `Reason` é texto digitado pelo Admin ou por um Administrador, fica guardado no histórico pelo prazo acima e a pessoa pode pedir para vê-lo. Por isso cada campo `motivo` dos formulários (`BDR-004`) mostra a dica `escreva só o necessário. não inclua e-mail, telefone, dados de outras pessoas nem informações íntimas. a pessoa pode pedir para ver este texto.`. A dica só orienta: o histórico continua sem endereço de e-mail por construção (`AuditEntry` não tem campo para ele), mas o que se digita no motivo não é filtrado.
 
 ### 2. Catálogo dos 10 Templates de E-mail Transacional (`internal/mail/render.go`)
 Todos os e-mails são renderizados em `multipart/alternative` (texto plano + HTML escapado por `html/template`, assunto em linha única, sem `User-Agent` padrão e com `Message-ID` aleatório no domínio do remetente):
@@ -56,7 +58,7 @@ Todos os e-mails são renderizados em `multipart/alternative` (texto plano + HTM
 |---|---|---|
 | `TemplateVerifyEmail` | `verify_email` | Novo endereço no cadastro ou reenvio de confirmação (link válido por 24h; saudação sem nome conforme `ACL-48` / [BDR-001](./BDR-001-secops-backlog-decisions.md)). |
 | `TemplateExistingAccount` | `existing_account` | Titular de conta já existente quando alguém tenta cadastrar ou trocar e-mail para aquele endereço (links de login e `/senha/esqueci`, nunca link de reset). |
-| `TemplateAdminNewSignup` | `admin_new_signup` | Admins ativos após confirmação de e-mail de um novo cadastro (nome, e-mail, telefone/WhatsApp e lista de coletivos solicitados). |
+| `TemplateAdminNewSignup` | `admin_new_signup` | Admins ativos após a confirmação de e-mail de um novo cadastro. Assunto `Novo cadastro para analisar`; só avisa que há um cadastro esperando análise e liga a `/admin` (`ACL-177`, regra abaixo). |
 | `TemplatePasswordReset` | `password_reset` | Titular da conta ao solicitar redefinição de senha (link válido por 1h). |
 | `TemplateDecision` | `decision` | Usuário afetado por decisões de aprovação/recusa de conta, coletivo ou vínculo (um único e-mail consolidado por ação). |
 | `TemplateOwnerJoinRequest` | `owner_join_request` | Administradores ativos de um coletivo quando um pedido de entrada fica visível para aprovação deles. |
@@ -64,6 +66,11 @@ Todos os e-mails são renderizados em `multipart/alternative` (texto plano + HTM
 | `TemplateChangeEmail` | `change_email` | Novo endereço informado em `POST /perfil/email` (link de confirmação válido por 24h). |
 | `TemplateEmailChangeNotice` | `email_change_notice` | Endereço atual (antigo) avisando que uma troca para `NewEmail` está pendente; nenhuma segunda mensagem é enviada após confirmar. |
 | `TemplatePasswordExpiring` | `password_expiring` | Conta ativa dentro da janela de aviso de 7 dias (`auth.WarnBefore`) antes da expiração da senha (1 lembrete por ciclo de senha). |
+
+**Regra do aviso `admin_new_signup` (`ACL-177`):**
+- O aviso não leva nome, e-mail, telefone nem coletivo de quem se cadastrou: `AdminNewSignupData` tem um único campo, `AdminLink` (`origin + "/admin"`), e o texto é o mesmo para todos os Admins, renderizado uma vez em `confirmNotifyAdmins` (`internal/accounts/confirm.go`). Quem decide vê os dados em `/admin`, atrás do login.
+- Texto: assunto `Novo cadastro para analisar`; corpo em texto plano `$ novo_cadastro`, `Há um novo cadastro esperando análise na Agenda Clubber. Abra o painel para ver quem é.` e `[→] <AdminLink>`, seguido do rodapé; no HTML, a mesma frase e o botão `Abrir painel`.
+- Sem Admin ativo, nada é enfileirado (ver Exceções).
 
 **Regra do botão CTA em `decision.tmpl`:**
 - `DecisionData.Button` aceita exatamente três valores (qualquer outro falha via `fail` na renderização): `"Entrar"`, `"Ver meus coletivos"` ou `"Criar conta"`, escolhidos conforme a página de destino (`Link`).
@@ -99,15 +106,18 @@ Todos os e-mails são renderizados em `multipart/alternative` (texto plano + HTM
   - `internal/domain/rules_test.go`: `TestAuditEntryValidate`
   - `internal/accounts/profile_test.go`: `TestPurgeUnconfirmedSignups`
   - `internal/web/routes_admin_manage_test.go`: `TestMngHistoryEmpty`, `TestMngHistoryShowsTheDecisionsNewestFirst`, `TestMngHistoryLabelsEveryAction`, `TestMngAuditActionLabel`, `TestMngHistoryShowsTheLatest200`
-  - `internal/store/mongostore/mongostore_test.go`: `TestStore` (`storetest.RunAuditEntries`, `storetest.RunOutbox`), `TestSchemaChecksAuditEntries`, `TestSchemaAcceptsTheEventAuditActions`
+  - `internal/store/mongostore/store_test.go`: `TestStore` (`storetest.RunAuditEntries`, `storetest.RunOutbox`), `TestSchemaChecksAuditEntries`, `TestSchemaAcceptsTheEventAuditActions`
+  - `internal/store/storetest/auditentries.go` (executado por `TestStore` com `storetest.RunAuditEntries`): os subtestes `DeleteBefore ...` (apaga as entradas antes do corte, mantém a que está exatamente nele e as mais novas, e devolve a contagem; em um store vazio devolve 0)
 - **Templates de e-mail e `decision.tmpl` (`internal/mail`):**
-  - `internal/mail/render_test.go`: `TestRender`, `TestRenderDecisionKeepsTheLinkInTextForEveryDestination`, `TestRenderPasswordExpiringHasButtonAndCopyLinkFallback`, `TestRenderChangeEmailKeepsTheLinkInPlace`, `TestRenderEmailChangeNoticeHasNoActionLink`, `TestRenderEscapesUserText`, `TestRenderSubjectStaysOnOneLine`, `TestRenderDecisionKeepsEachReasonWithItsItem`, `TestRenderDecisionReasonKeepsLineBreaks`, `TestRenderRejectsBadInput`, `TestRenderDecisionRejectsUnknownButton`, `TestDecisionButtonsFollowTheirDestinations`
+  - `internal/mail/render_test.go`: `TestRender`, `TestRenderDecisionKeepsTheLinkInTextForEveryDestination`, `TestRenderPasswordExpiringHasButtonAndCopyLinkFallback`, `TestRenderChangeEmailKeepsTheLinkInPlace`, `TestRenderEmailChangeNoticeHasNoActionLink`, `TestRenderEscapesUserText`, `TestRenderSubjectStaysOnOneLine`, `TestRenderDecisionKeepsEachReasonWithItsItem`, `TestRenderDecisionReasonKeepsLineBreaks`, `TestRenderRejectsBadInput`, `TestRenderDecisionRejectsUnknownButton`, `TestDecisionButtonsFollowTheirDestinations`, `TestRenderAdminNewSignupCarriesNoPersonalData` (assunto, link, ausência de rótulos de dados pessoais e `AdminNewSignupData` com um único campo; o caso `admin new signup` de `TestRender` cobre o texto e o HTML)
+  - `internal/accounts/confirm_test.go`: `TestConfirmEmail` (um aviso para cada Admin ativo, com o mesmo assunto `Novo cadastro para analisar` e o link absoluto de `/admin`; nem o assunto, nem o texto, nem o HTML levam nome, e-mail, telefone ou nome de coletivo de quem se cadastrou, nem o token de confirmação)
+  - `internal/bdd/journeys_test.go`: `TestJourneySignupConfirmApproveLogin` (o Admin recebe o aviso `Novo cadastro para analisar` depois que a pessoa confirma o e-mail, sem o nome dela nem o do coletivo)
 - **Worker do outbox, retentativas, SMTP `QUIT` e redação (`internal/mail`, `cmd/agenda`):**
   - `internal/mail/worker_test.go`: `TestWorkerSendsADueMessageOnce`, `TestWorkerSkipsALeasedMessageUntilItsLeaseRunsOut`, `TestWorkerRetrySchedule`, `TestWorkerRecordsAFailureWhenCanceledMidSend`, `TestWorkerRecordsASentMessageWhenCanceledMidSend`, `TestWorkerBoundsEachSend`, `TestWorkerLeaseDefaultsToFiveMinutes`, `TestWorkerLogsNeverHoldTheMessage`, `TestWorkerWritesNoVerdictWhenMarkFailedFails`, `TestWorkerKeepsTheRecipientOutOfLogAndLastErrorWhenTheServerRefusesIt`, `TestWorkerSendsAgainWhenMarkSentFails`, `TestWorkerCountsSentAndFailed`, `TestWorkerGoesOnWhenMarkFailedFails`, `TestWorkerRecoversFromASenderPanicAndDeliversTheNextMessage`, `TestWorkerGiveUpIsLoggedAtError`
   - `internal/mail/smtp_test.go`: `TestSMTPSenderDeliversWithoutAuthOrTLS`, `TestSMTPSenderAuthenticatesOverSTARTTLS`, `TestSMTPSenderWithUsernameNeedsSTARTTLS`, `TestSMTPSenderRedactsCredentialsFromErrors`, `TestSMTPSenderKeepsTheRecipientOutOfErrors`, `TestSMTPSenderSucceedsWhenQuitFails`, `TestSMTPSenderDoesNotMaskSendErrorWithCloseError`, `TestSMTPSenderClosesConnectionOnHandshakeFailure`
   - `internal/mail/drop_test.go`: `TestDropSenderWritesAParsableMessage`, `TestDropSenderWritesOneFilePerSend`, `TestDropSenderUsesItsFromAddress`, `TestNewDropSenderRefusesAnUnusableFolder`
   - `internal/mail/mail_test.go`: `TestSendersRefuseUnsafeMessages`
   - `cmd/agenda/main_test.go`: `TestNewSender`, `TestRunServeDeliversQueuedMailThroughTheDropFolder`, `TestRunServeWithoutASenderWarnsOnceAndLeavesTheOutbox`, `TestStartJobsStopWaitsForTheMessageInFlight`, `TestPurgeExpiredDeletesTheFinishedEmailsOlderThanThirtyDays`, `TestPurgeExpiredLogsEachCountEvenWhenNothingWasRemoved`, `TestStartJobsCleansUpOnEveryTick`
-  - `cmd/agenda/jobs_test.go`: `TestPurgeLoopSurvivesAPanicAndRunsTheNextTick`, `TestDailyLoopRunsTheOtherStepWhenOneStepPanics`, `TestDailyLoopLogsTheCountOfAPartlyFailedPurge`
+  - `cmd/agenda/jobs_test.go`: `TestPurgeLoopSurvivesAPanicAndRunsTheNextTick`, `TestDailyLoopRunsTheOtherStepWhenOneStepPanics`, `TestDailyLoopLogsTheCountOfAPartlyFailedPurge`, `TestPurgeExpiredDeletesTheAuditEntriesOlderThanTwelveMonths`
   - `internal/store/storetest/outbox.go` (executado por `TestStore` com `storetest.RunOutbox`): os subtestes `DeleteFinishedBefore ...` (enviadas e desistidas antes do corte são apagadas; pendente, em retentativa ou com lease nunca; devolve a contagem)
-- **Cobertura BDD / UAT:** `@BDD-05-01` a `@BDD-05-10`, `UAT-S10-01` a `UAT-S10-05`.
+- **Cobertura BDD / UAT:** `@BDD-05-01` a `@BDD-05-12` e `@BDD-03-14` (dica dos campos de motivo, `ACL-171`), `UAT-S10-01` a `UAT-S10-06` e `UAT-S2-02`.

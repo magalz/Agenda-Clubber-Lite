@@ -104,3 +104,11 @@ Funcionalidade: Coletivos, Papéis, Governança e Fluxos de Aprovação
     Dado que um usuário ativo abre "GET /coletivos" em navegador com JavaScript habilitado
     Quando digita o nome parcial de um coletivo aprovado no campo de busca de "collectivePicker"
     Então o componente busca sugestões em "/coletivos/sugestoes", permite navegação por teclado e preenche "collective_id" sem oferecer criação de coletivo novo no formulário de entrada
+
+  @BDD-03-14 @BDR-004 @BDR-006 @UAT-S6-04 @UAT-S7-03 @UAT-S7-04 @UAT-S7-06 @UAT-S7-07 @coberto @seguranca @acessibilidade
+  Cenário: Todo campo de motivo mostra a dica de privacidade antes de a pessoa escrever
+    Dado que o Admin ou um Administrador de coletivo abre uma tela com um campo "motivo" de recusa ou bloqueio
+    Quando a página é renderizada
+    Então cada "textarea" de nome "reason" é descrito por um parágrafo de classe "hint" gerado pelo partial "reason-hint"
+    E o parágrafo diz "escreva só o necessário. não inclua e-mail, telefone, dados de outras pessoas nem informações íntimas. a pessoa pode pedir para ver este texto."
+    E o campo continua opcional e com o mesmo limite de 500 runas
