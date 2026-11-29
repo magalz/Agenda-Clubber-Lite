@@ -6,8 +6,8 @@
 
 | Métrica | Quantidade |
 | :--- | :---: |
-| Total de cenários | **82** |
-| `@coberto` (automatizado em Go) | **60** |
+| Total de cenários | **83** |
+| `@coberto` (automatizado em Go) | **61** |
 | `@pendente` (backlog BDD ponta a ponta) | **12** |
 | `@browser` (UAT interativo no navegador) | **10** |
 
@@ -85,6 +85,7 @@
 | `@BDD-05-09` | [05-auditoria-e-notificacoes.feature](./05-auditoria-e-notificacoes.feature) | Seleção de remetente em desenvolvimento entre MAIL_DROP_DIR, SMTP_HOST e modo sem envio | `@BDR-006` | `@UAT-S10-03` | `coberto` | `internal/config/config_test.go` (`TestLoadMailDropDir`, `TestLoadDevDefaultsLeaveSMTPAndTheDropFolderEmpty`), `internal/mail/drop_test.go` (`TestDropSenderWritesAParsableMessage`) |
 | `@BDD-05-10` | [05-auditoria-e-notificacoes.feature](./05-auditoria-e-notificacoes.feature) | Redação de credenciais e destinatário em falhas SMTP durante fluxo completo de outbox | `@BDR-006` | `@UAT-S10-03` | `pendente` | Alvo: jornada integrada worker + SMTP em `internal/bdd/` (unidade coberta em `internal/mail/smtp_test.go` e `worker_test.go`) |
 | `@BDD-05-11` | [05-auditoria-e-notificacoes.feature](./05-auditoria-e-notificacoes.feature) | Limpeza horária apaga as entradas de auditoria com mais de 12 meses e mantém as demais | `@BDR-006` | `@UAT-S10-06` | `coberto` | `cmd/agenda/jobs_test.go` (`TestPurgeExpiredDeletesTheAuditEntriesOlderThanTwelveMonths`), `internal/store/mongostore` (`TestStore`, subtestes `DeleteBefore ...` de `internal/store/storetest/auditentries.go`) |
+| `@BDD-05-12` | [05-auditoria-e-notificacoes.feature](./05-auditoria-e-notificacoes.feature) | Aviso de novo cadastro ao Admin não leva dados pessoais de quem se cadastrou | `@BDR-006`, `@BDR-002` | `@UAT-S2-02`, `@UAT-S10-02` | `coberto` | `internal/accounts/confirm_test.go` (`TestConfirmEmail`, `TestConfirmEmailWithoutAdminsQueuesNothing`), `internal/mail/render_test.go` (`TestRenderAdminNewSignupCarriesNoPersonalData`, caso `admin new signup` de `TestRender`), `internal/bdd/journeys_test.go` (`TestJourneySignupConfirmApproveLogin`) |
 | `@BDD-06-01` | [06-seguranca-web-progressive-ux.feature](./06-seguranca-web-progressive-ux.feature) | CSP estrita e cabeçalhos de segurança presentes em toda resposta inclusive 404 e sem redirect de trailing slash | `@BDR-007` | `@UAT-S0-02`, `@UAT-S0-04`, `@UAT-S0-07` | `coberto` | `internal/web/middleware_test.go` (`TestContentSecurityPolicyConstant`, `TestSecurityHeadersOnEveryResponse`), `internal/web/app_test.go` (`TestUnknownRouteIs404`) |
 | `@BDD-06-02` | [06-seguranca-web-progressive-ux.feature](./06-seguranca-web-progressive-ux.feature) | Proteção CSRF por Origin e Sec-Fetch-Site e limite de corpo de 64 KiB | `@BDR-007` | `@UAT-S0-05`, `@UAT-S0-06` | `coberto` | `internal/web/auth_test.go` (`TestSameOrigin`, `TestSameOriginRunsBeforeTheSession`), `internal/web/middleware_test.go` (`TestLimitBody`) |
 | `@BDD-06-03` | [06-seguranca-web-progressive-ux.feature](./06-seguranca-web-progressive-ux.feature) | Contrato HTMX usa 401/204 com HX-Redirect, Cache-Control no-store e troca 422 restrita ao painel de data | `@BDR-007` | `@UAT-S0-02`, `@UAT-S9-05` | `coberto` | `internal/web/auth_test.go` (`TestRequireAuth`, `TestRedirect`), `internal/web/event_dynamic_test.go` (`TestDynRoutesAnswerTheScript`) |
