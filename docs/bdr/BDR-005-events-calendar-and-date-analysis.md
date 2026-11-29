@@ -86,5 +86,5 @@ As permissões são centralizadas em `internal/events/permissions.go` e comparti
   - `internal/web/routes_event_form_test.go`: `TestEvfNewPage`, `TestEvfCreate`, `TestEvfEditPage`, `TestEvfUpdate`
   - `internal/web/routes_events_test.go`: `TestEvdDetailPageShowsTheEvent`, `TestEvdDetailOffersWhatTheViewerMayDo`, `TestEvdTicketLink`, `TestEvdDeleteByAnAdministrador`, `TestEvdDeleteRefusedWithoutTheRight`, `TestEvdDeleteWhileTheCollectivesEventsAreBlocked`
   - `internal/web/routes_my_events_test.go`: `TestMineOwnerRows`, `TestMineMemberRowsAreReadOnly`, `TestMineUnapprovedCollectiveRowIsReadOnly`, `TestMineSplitsUpcomingAndPast`, `TestMineTruncatedNote`
-  - `internal/store/mongostore/mongostore_test.go`: `TestStore` (executa a suíte de contrato `storetest.RunEvents` e `storetest.RunMemberships`, incluindo `UserCanCreateEvents`)
+  - `internal/store/mongostore/store_test.go`: `TestStore` (executa a suíte de contrato `storetest.RunEvents` e `storetest.RunMemberships`, incluindo `UserCanCreateEvents`)
 - **Cobertura BDD / UAT:** `@BDD-04-01` a `@BDD-04-12`, `UAT-S8-01` a `UAT-S8-07`, `UAT-S9-01` a `UAT-S9-06`.
