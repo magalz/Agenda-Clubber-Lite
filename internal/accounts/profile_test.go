@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -26,7 +27,6 @@ func profileSession(t *testing.T, s domain.Store, userID string, n byte) []byte 
 		CreatedAt:  testNow,
 		LastSeenAt: testNow,
 		ExpiresAt:  signupFarFuture,
-		UserAgent:  "test",
 	})
 	if err != nil {
 		t.Fatalf("insert session %d: %v", n, err)
@@ -98,6 +98,10 @@ func profileLinkToken(t *testing.T, text string) string {
 	}
 	return raw
 }
+
+// profileHashed gives a test user the argon2id hash of loginPassword, which the
+// email change asks for.
+func profileHashed(u *domain.User) { u.PasswordHash = loginHash() }
 
 // profileTokensGone fails unless no token is left in the test database.
 func profileTokensGone(t *testing.T, s domain.Store) {
@@ -223,8 +227,8 @@ func TestUpdateProfileRefusesControlCharactersInName(t *testing.T) {
 
 func TestRequestEmailChangeRefusesOwnAddress(t *testing.T) {
 	s := newTestStore(t)
-	u := insertActiveUser(t, s, "ana@example.com")
-	fe := profileFieldErrors(t, RequestEmailChange(t.Context(), s, signupOrigin, u, "  ANA@Example.com ", testNow))
+	u := insertActiveUser(t, s, "ana@example.com", profileHashed)
+	fe := profileFieldErrors(t, RequestEmailChange(t.Context(), s, signupOrigin, u, "  ANA@Example.com ", loginPassword, testNow))
 	if len(fe) != 1 || fe["email"] != "este já é o seu e-mail" {
 		t.Errorf("field errors = %v, want only email with the own-address message", fe)
 	}
@@ -234,14 +238,45 @@ func TestRequestEmailChangeRefusesOwnAddress(t *testing.T) {
 	}
 }
 
+func TestRequestEmailChangeNeedsTheCurrentPassword(t *testing.T) {
+	for _, tc := range []struct {
+		name, password, want string
+		wrong                bool
+	}{
+		{"wrong", loginWrong, "senha atual incorreta", true},
+		{"empty", "", domain.MsgRequired, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newTestStore(t)
+			actor := insertActiveUser(t, s, "ana@example.com", profileHashed)
+			insertActiveUser(t, s, "bia@example.com", profileHashed)
+			// A free and an occupied address are refused alike, and nothing is queued.
+			for _, to := range []string{profileNewEmail, "bia@example.com", "ana@example.com"} {
+				err := RequestEmailChange(t.Context(), s, signupOrigin, actor, to, tc.password, testNow)
+				fe := profileFieldErrors(t, err)
+				if len(fe) != 1 || fe["current_password"] != tc.want {
+					t.Errorf("%s: field errors = %v, want only current_password %q", to, fe, tc.want)
+				}
+				if got := errors.Is(err, ErrWrongCurrentPassword); got != tc.wrong {
+					t.Errorf("%s: errors.Is(ErrWrongCurrentPassword) = %v, want %v", to, got, tc.wrong)
+				}
+			}
+			profileTokensGone(t, s)
+			if msgs := profileOutbox(t, s, testNow); len(msgs) != 0 {
+				t.Errorf("outbox holds %d messages after a refused request, want none", len(msgs))
+			}
+		})
+	}
+}
+
 func TestRequestEmailChangeOccupiedAddressNotifiesOnlyItsOwner(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
-	actor := insertActiveUser(t, s, "ana@example.com")
+	actor := insertActiveUser(t, s, "ana@example.com", profileHashed)
 	owner := insertActiveUser(t, s, "bia@example.com", func(u *domain.User) { u.Name = "Bia Dona" })
 
 	// The requester sees success, whether or not the address is taken.
-	if err := RequestEmailChange(ctx, s, signupOrigin, actor, " BIA@Example.com ", testNow); err != nil {
+	if err := RequestEmailChange(ctx, s, signupOrigin, actor, " BIA@Example.com ", loginPassword, testNow); err != nil {
 		t.Fatalf("RequestEmailChange: %v", err)
 	}
 	msgs := profileOutbox(t, s, testNow)
@@ -271,7 +306,7 @@ func TestRequestEmailChangeMailsBothAddressesAndCreatesToken(t *testing.T) {
 	ctx := t.Context()
 	actor := insertLoginUser(t, s)
 
-	if err := RequestEmailChange(ctx, s, signupOrigin, actor, "  NOVA@Example.com ", testNow); err != nil {
+	if err := RequestEmailChange(ctx, s, signupOrigin, actor, "  NOVA@Example.com ", loginPassword, testNow); err != nil {
 		t.Fatalf("RequestEmailChange: %v", err)
 	}
 	msgs := profileOutbox(t, s, testNow)
@@ -332,13 +367,13 @@ func TestRequestEmailChangeMailsBothAddressesAndCreatesToken(t *testing.T) {
 func TestRequestEmailChangeRetiresTheOlderToken(t *testing.T) {
 	s := newTestStore(t)
 	ctx := t.Context()
-	actor := insertActiveUser(t, s, "ana@example.com")
+	actor := insertActiveUser(t, s, "ana@example.com", profileHashed)
 	later := testNow.Add(time.Hour)
 
-	if err := RequestEmailChange(ctx, s, signupOrigin, actor, profileNewEmail, testNow); err != nil {
+	if err := RequestEmailChange(ctx, s, signupOrigin, actor, profileNewEmail, loginPassword, testNow); err != nil {
 		t.Fatalf("first RequestEmailChange: %v", err)
 	}
-	if err := RequestEmailChange(ctx, s, signupOrigin, actor, profileNewEmail, later); err != nil {
+	if err := RequestEmailChange(ctx, s, signupOrigin, actor, profileNewEmail, loginPassword, later); err != nil {
 		t.Fatalf("second RequestEmailChange: %v", err)
 	}
 	var first, second string
@@ -385,7 +420,7 @@ func TestConfirmEmailChangeSwapsTheEmailAndKeepsSessions(t *testing.T) {
 	if !got.UpdatedAt.Truncate(time.Millisecond).Equal(profileConfirmAt) {
 		t.Errorf("UpdatedAt = %v, want %v", got.UpdatedAt, profileConfirmAt)
 	}
-	if logged, err := Login(ctx, s, profileNewEmail, loginPassword, profileConfirmAt); err != nil || logged.ID != u.ID {
+	if logged, err := Login(ctx, s, profileNewEmail, loginPassword); err != nil || logged.ID != u.ID {
 		t.Errorf("login with the new email = %+v, %v; want the same account", logged, err)
 	}
 	if _, err := s.Repos().Users.ByEmail(ctx, loginEmail); !errors.Is(err, domain.ErrNotFound) {
@@ -442,6 +477,86 @@ func TestConfirmEmailChangeRefusesBadLinks(t *testing.T) {
 		}
 		if got, err := s.Repos().Users.ByID(ctx, u.ID); err != nil || got.Email != u.Email {
 			t.Errorf("user = email %q, err %v; want it unchanged", got.Email, err)
+		}
+	})
+
+	// A refusal on the account's state leaves the email as it was.
+	requireEmailKept := func(t *testing.T, s domain.Store, u domain.User) {
+		t.Helper()
+		if got, err := s.Repos().Users.ByID(t.Context(), u.ID); err != nil || got.Email != u.Email {
+			t.Errorf("user = email %q, err %v; want it unchanged (%s)", got.Email, err, u.Email)
+		}
+	}
+
+	t.Run("link requested before a password change", func(t *testing.T) {
+		s := newTestStore(t)
+		ctx := t.Context()
+		u := insertLoginUser(t, s)
+		raw := profileChangeToken(t, s, u.ID, profileNewEmail, testNow)
+		if err := ChangePassword(ctx, s, u.ID, "", loginPassword, resetNewPassword, resetNewPassword, testNow.Add(10*time.Minute)); err != nil {
+			t.Fatalf("ChangePassword: %v", err)
+		}
+		if _, err := ConfirmEmailChange(ctx, s, raw, testNow.Add(20*time.Minute)); !errors.Is(err, ErrEmailChangeInvalid) {
+			t.Errorf("err = %v, want ErrEmailChangeInvalid", err)
+		}
+		requireEmailKept(t, s, u)
+	})
+
+	t.Run("link requested before a password reset", func(t *testing.T) {
+		s := newTestStore(t)
+		ctx := t.Context()
+		u := insertLoginUser(t, s)
+		raw := profileChangeToken(t, s, u.ID, profileNewEmail, testNow)
+		reset := resetToken(t, s, u.ID, testNow.Add(5*time.Minute))
+		if err := ResetPassword(ctx, s, reset, resetNewPassword, resetNewPassword, testNow.Add(10*time.Minute)); err != nil {
+			t.Fatalf("ResetPassword: %v", err)
+		}
+		if _, err := ConfirmEmailChange(ctx, s, raw, testNow.Add(20*time.Minute)); !errors.Is(err, ErrEmailChangeInvalid) {
+			t.Errorf("err = %v, want ErrEmailChangeInvalid", err)
+		}
+		requireEmailKept(t, s, u)
+	})
+
+	t.Run("account that is not active", func(t *testing.T) {
+		for _, status := range []domain.UserStatus{domain.UserStatusDisabled, domain.UserStatusPendingApproval} {
+			s := newTestStore(t)
+			u := insertLoginUser(t, s, func(u *domain.User) { u.Status = status })
+			raw := profileChangeToken(t, s, u.ID, profileNewEmail, testNow)
+			if _, err := ConfirmEmailChange(t.Context(), s, raw, profileConfirmAt); !errors.Is(err, ErrEmailChangeInvalid) {
+				t.Errorf("status %s: err = %v, want ErrEmailChangeInvalid", status, err)
+			}
+			requireEmailKept(t, s, u)
+		}
+	})
+
+	t.Run("refusal leaves the link unspent", func(t *testing.T) {
+		s := newTestStore(t)
+		ctx := t.Context()
+		u := insertLoginUser(t, s, func(u *domain.User) { u.Status = domain.UserStatusDisabled })
+		raw := profileChangeToken(t, s, u.ID, profileNewEmail, testNow)
+		if _, err := ConfirmEmailChange(ctx, s, raw, profileConfirmAt); !errors.Is(err, ErrEmailChangeInvalid) {
+			t.Fatalf("err = %v, want ErrEmailChangeInvalid", err)
+		}
+		hash, err := auth.HashToken(raw)
+		if err != nil {
+			t.Fatalf("HashToken: %v", err)
+		}
+		if _, err := s.Repos().Tokens.Consume(ctx, domain.TokenPurposeChangeEmail, hash, profileConfirmAt); err != nil {
+			t.Errorf("the refused link spent the token: %v", err)
+		}
+	})
+
+	t.Run("link requested after the last password change still works", func(t *testing.T) {
+		s := newTestStore(t)
+		ctx := t.Context()
+		u := insertLoginUser(t, s)
+		if err := ChangePassword(ctx, s, u.ID, "", loginPassword, resetNewPassword, resetNewPassword, testNow.Add(10*time.Minute)); err != nil {
+			t.Fatalf("ChangePassword: %v", err)
+		}
+		raw := profileChangeToken(t, s, u.ID, profileNewEmail, testNow.Add(15*time.Minute))
+		got, err := ConfirmEmailChange(ctx, s, raw, testNow.Add(20*time.Minute))
+		if err != nil || got.Email != profileNewEmail {
+			t.Errorf("ConfirmEmailChange = email %q, err %v; want %s", got.Email, err, profileNewEmail)
 		}
 	})
 
@@ -527,4 +642,141 @@ func TestPurgeUnconfirmedSignups(t *testing.T) {
 	if err != nil || purged != 0 {
 		t.Errorf("second purge = %d, %v; want 0, nil", purged, err)
 	}
+}
+
+// purgeSeam stands in for the store of PurgeUnconfirmedSignups so a test can
+// act between the listing of the stale accounts and each account's transaction.
+type purgeSeam struct {
+	domain.Store
+	afterList  func()          // runs once, right after the listing
+	failDelete map[string]bool // user IDs whose Users.Delete fails inside a transaction
+}
+
+type seamUsers struct {
+	domain.Users
+	seam *purgeSeam
+}
+
+func (u seamUsers) ListByStatusCreatedBefore(ctx context.Context, status domain.UserStatus, cutoff time.Time, limit int) ([]domain.User, error) {
+	list, err := u.Users.ListByStatusCreatedBefore(ctx, status, cutoff, limit)
+	if f := u.seam.afterList; f != nil {
+		u.seam.afterList = nil
+		f()
+	}
+	return list, err
+}
+
+type seamTxUsers struct {
+	domain.Users
+	fail map[string]bool
+}
+
+func (u seamTxUsers) Delete(ctx context.Context, id string) error {
+	if u.fail[id] {
+		return errors.New("injected delete failure")
+	}
+	return u.Users.Delete(ctx, id)
+}
+
+func (s *purgeSeam) Repos() domain.Repos {
+	r := s.Store.Repos()
+	r.Users = seamUsers{Users: r.Users, seam: s}
+	return r
+}
+
+func (s *purgeSeam) WithTx(ctx context.Context, fn func(context.Context, domain.Repos) error) error {
+	return s.Store.WithTx(ctx, func(ctx context.Context, r domain.Repos) error {
+		r.Users = seamTxUsers{Users: r.Users, fail: s.failDelete}
+		return fn(ctx, r)
+	})
+}
+
+// purgeStale inserts an unconfirmed account created at testNow plus offset.
+func purgeStale(t *testing.T, s domain.Store, email string, offset time.Duration) domain.User {
+	t.Helper()
+	return insertActiveUser(t, s, email, func(u *domain.User) {
+		u.Status = domain.UserStatusPendingEmail
+		u.EmailVerifiedAt = nil
+		u.CreatedAt = testNow.Add(offset)
+		u.UpdatedAt = u.CreatedAt
+	})
+}
+
+func TestPurgeUnconfirmedSignupsRereadsAccount(t *testing.T) {
+	purgeNow := testNow.Add(8 * 24 * time.Hour)
+
+	t.Run("confirmed after the listing", func(t *testing.T) {
+		s := newTestStore(t)
+		ctx := t.Context()
+		confirmed := purgeStale(t, s, "confirmou@example.com", 0)
+		kept := profileInsertCollective(t, s, "Casa Confirmada", confirmed, testNow)
+		profileMembership(t, s, confirmed, kept, testNow)
+		gone := purgeStale(t, s, "apagar@example.com", time.Minute)
+		seam := &purgeSeam{Store: s, afterList: func() {
+			if err := s.Repos().Users.SetStatus(ctx, confirmed.ID, domain.UserStatusPendingApproval, purgeNow); err != nil {
+				t.Errorf("confirm after listing: %v", err)
+			}
+		}}
+
+		purged, err := PurgeUnconfirmedSignups(ctx, seam, purgeNow)
+		if err != nil || purged != 1 {
+			t.Fatalf("purge = %d, %v; want 1, nil", purged, err)
+		}
+		if got, err := s.Repos().Users.ByID(ctx, confirmed.ID); err != nil || got.Status != domain.UserStatusPendingApproval {
+			t.Errorf("confirmed account = %+v, err %v; want it kept", got, err)
+		}
+		if _, err := s.Repos().Collectives.ByID(ctx, kept.ID); err != nil {
+			t.Errorf("confirmed account's pending collective: %v; want it kept", err)
+		}
+		if _, err := s.Repos().Users.ByID(ctx, gone.ID); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("stale account still exists: %v", err)
+		}
+	})
+
+	t.Run("deleted after the listing", func(t *testing.T) {
+		s := newTestStore(t)
+		ctx := t.Context()
+		vanished := purgeStale(t, s, "sumiu@example.com", 0)
+		next := purgeStale(t, s, "proximo@example.com", time.Minute)
+		seam := &purgeSeam{Store: s, afterList: func() {
+			if err := s.Repos().Users.Delete(ctx, vanished.ID); err != nil {
+				t.Errorf("delete after listing: %v", err)
+			}
+		}}
+
+		purged, err := PurgeUnconfirmedSignups(ctx, seam, purgeNow)
+		if err != nil || purged != 1 {
+			t.Fatalf("purge = %d, %v; want 1, nil", purged, err)
+		}
+		if _, err := s.Repos().Users.ByID(ctx, next.ID); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("next account still exists: %v", err)
+		}
+	})
+
+	t.Run("failure on one account", func(t *testing.T) {
+		s := newTestStore(t)
+		ctx := t.Context()
+		broken := purgeStale(t, s, "quebrado@example.com", 0)
+		brokenCollective := profileInsertCollective(t, s, "Casa Quebrada", broken, testNow)
+		profileMembership(t, s, broken, brokenCollective, testNow)
+		next := purgeStale(t, s, "seguinte@example.com", time.Minute)
+		seam := &purgeSeam{Store: s, failDelete: map[string]bool{broken.ID: true}}
+
+		purged, err := PurgeUnconfirmedSignups(ctx, seam, purgeNow)
+		if err == nil {
+			t.Error("err = nil, want the failure of the first account")
+		}
+		if purged != 1 {
+			t.Errorf("purged = %d, want 1", purged)
+		}
+		if _, err := s.Repos().Users.ByID(ctx, next.ID); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("next account still exists: %v", err)
+		}
+		if _, err := s.Repos().Users.ByID(ctx, broken.ID); err != nil {
+			t.Errorf("failed account: %v; want it kept (rolled back)", err)
+		}
+		if _, err := s.Repos().Collectives.ByID(ctx, brokenCollective.ID); err != nil {
+			t.Errorf("failed account's collective: %v; want it kept (rolled back)", err)
+		}
+	})
 }

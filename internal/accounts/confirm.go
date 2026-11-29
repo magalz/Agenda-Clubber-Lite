@@ -44,13 +44,13 @@ func ConfirmEmail(ctx context.Context, store domain.Store, origin, rawToken stri
 		} else if err != nil {
 			return fmt.Errorf("accounts: confirm: mark email verified: %w", err)
 		}
-		return confirmNotifyAdmins(ctx, r, origin, now, tok.UserID)
+		return confirmNotifyAdmins(ctx, r, origin, now)
 	})
 }
 
 // confirmNotifyAdmins queues the new-signup notice for every active admin. The
 // notice is the same for all of them, so it is rendered once.
-func confirmNotifyAdmins(ctx context.Context, r domain.Repos, origin string, now time.Time, userID string) error {
+func confirmNotifyAdmins(ctx context.Context, r domain.Repos, origin string, now time.Time) error {
 	admins, err := r.Users.ListAdminEmails(ctx)
 	if err != nil {
 		return fmt.Errorf("accounts: confirm: list admins: %w", err)
@@ -58,31 +58,7 @@ func confirmNotifyAdmins(ctx context.Context, r domain.Repos, origin string, now
 	if len(admins) == 0 {
 		return nil
 	}
-	u, err := r.Users.ByID(ctx, userID)
-	if err != nil {
-		return fmt.Errorf("accounts: confirm: find account: %w", err)
-	}
-	views, err := r.Memberships.ListByUser(ctx, userID)
-	if err != nil {
-		return fmt.Errorf("accounts: confirm: list memberships: %w", err)
-	}
-	collectives := make([]mail.SignupCollective, 0, len(views))
-	for _, v := range views {
-		collectives = append(collectives, mail.SignupCollective{
-			Name: v.CollectiveName,
-			Kind: confirmKindLabel(v.CollectiveKind),
-			Role: confirmRoleLabel(v.Role),
-			New:  v.CollectiveStatus == domain.CollectiveStatusPending,
-		})
-	}
-	subject, text, html, err := mail.Render(mail.TemplateAdminNewSignup, mail.AdminNewSignupData{
-		UserName:        u.Name,
-		UserEmail:       u.Email,
-		UserPhone:       confirmPhone(u.Phone),
-		PhoneIsWhatsApp: u.PhoneIsWhatsApp,
-		Collectives:     collectives,
-		AdminLink:       origin + "/admin",
-	})
+	subject, text, html, err := mail.Render(mail.TemplateAdminNewSignup, mail.AdminNewSignupData{AdminLink: origin + "/admin"})
 	if err != nil {
 		return fmt.Errorf("accounts: confirm: %w", err)
 	}
@@ -93,35 +69,6 @@ func confirmNotifyAdmins(ctx context.Context, r domain.Repos, origin string, now
 		}
 	}
 	return nil
-}
-
-// confirmPhone formats the stored digits the way people write a Brazilian
-// number: (81) 98765-4321, or (81) 8765-4321 for ten digits. Stored phones are
-// 10 or 11 digits (domain.User.Validate), so the final return is only a guard.
-func confirmPhone(digits string) string {
-	switch len(digits) {
-	case 11:
-		return "(" + digits[:2] + ") " + digits[2:7] + "-" + digits[7:]
-	case 10:
-		return "(" + digits[:2] + ") " + digits[2:6] + "-" + digits[6:]
-	}
-	return digits
-}
-
-// confirmKindLabel and confirmRoleLabel are the Portuguese words the admin
-// notice shows.
-func confirmKindLabel(k domain.CollectiveKind) string {
-	if k == domain.CollectiveKindProdutora {
-		return "Produtora"
-	}
-	return "Coletivo"
-}
-
-func confirmRoleLabel(r domain.Role) string {
-	if r == domain.RoleOwner {
-		return "Administrador"
-	}
-	return "Membro"
 }
 
 // ResendConfirmation mails a new confirmation link to an account that is

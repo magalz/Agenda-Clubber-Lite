@@ -51,19 +51,36 @@ func UpdateProfile(ctx context.Context, store domain.Store, actor domain.User, n
 }
 
 // RequestEmailChange mails a confirmation link to newEmail and a notice to the
-// account's current address. Nothing about the account changes until the link
-// is followed; the token carries the new address, and Create retires an older
-// unused change_email token of the account.
+// account's current address, after checking currentPassword against the actor's
+// hash. An empty password is a domain.FieldErrors with the key
+// "current_password"; a wrong one is the same field error joined with
+// ErrWrongCurrentPassword (the shape ChangePassword uses), so the web layer can
+// charge the client. Either way nothing is written or mailed. Nothing about
+// the account changes until the link is followed; the token carries the new
+// address, and Create retires an older unused change_email token of the account.
 //
 // An address the account already uses is a domain.FieldErrors with the key
 // "email". An address another account uses gets only that account's
 // existing-account email, and this call still returns nil: the answer cannot
 // tell the person whether the address was free. Any other error is a server
 // error. origin is the site address (APP_ORIGIN) the link starts with.
-func RequestEmailChange(ctx context.Context, store domain.Store, origin string, actor domain.User, newEmail string, now time.Time) error {
+func RequestEmailChange(ctx context.Context, store domain.Store, origin string, actor domain.User, newEmail, currentPassword string, now time.Time) error {
 	email, err := domain.NormalizeEmail(newEmail)
 	if err != nil {
 		return err
+	}
+
+	// The password comes before anything that tells or writes: a stolen session
+	// cannot repoint the account's email without it.
+	if currentPassword == "" {
+		return domain.FieldErrors{"current_password": domain.MsgRequired}
+	}
+	ok, err := auth.VerifyPassword(actor.PasswordHash, currentPassword)
+	if err != nil {
+		return fmt.Errorf("accounts: request email change: check current password: %w", err)
+	}
+	if !ok {
+		return wrongCurrentPassword()
 	}
 	if email == actor.Email {
 		return domain.FieldErrors{"email": profileMsgOwnEmail}
@@ -153,7 +170,9 @@ func profileNotifyExisting(ctx context.Context, r domain.Repos, origin string, n
 // the one the token carries, in one transaction: a refusal leaves the link
 // unspent. The re-read user is returned on success. Sessions are keyed by user
 // id, so they all survive the change. A link that does not work is
-// ErrEmailChangeInvalid; any other error is a server error.
+// ErrEmailChangeInvalid, and so is one for an account that is no longer active
+// or that was requested before the account's last password change; any other
+// error is a server error.
 func ConfirmEmailChange(ctx context.Context, store domain.Store, rawToken string, now time.Time) (domain.User, error) {
 	hash, err := auth.HashToken(rawToken)
 	if err != nil {
@@ -166,6 +185,15 @@ func ConfirmEmailChange(ctx context.Context, store domain.Store, rawToken string
 			return ErrEmailChangeInvalid
 		} else if err != nil {
 			return fmt.Errorf("accounts: confirm email change: consume token: %w", err)
+		}
+		cur, err := r.Users.ByID(ctx, t.UserID)
+		if errors.Is(err, domain.ErrNotFound) {
+			return ErrEmailChangeInvalid
+		} else if err != nil {
+			return fmt.Errorf("accounts: confirm email change: find account: %w", err)
+		}
+		if cur.Status != domain.UserStatusActive || t.CreatedAt.Before(cur.PasswordChangedAt) {
+			return ErrEmailChangeInvalid
 		}
 		if err := r.Users.SetEmail(ctx, t.UserID, t.NewEmail, now); err != nil {
 			switch {
@@ -195,29 +223,57 @@ func ConfirmEmailChange(ctx context.Context, store domain.Store, rawToken string
 // deleted in its own transaction, together with the pending collectives it
 // created and whose membership is still pending, the way an account rejection
 // removes them. Nothing is audited or emailed: the address was never confirmed.
+// The listing is made outside any transaction, so each account's transaction
+// reads the account again first and skips it (not counted, not an error) when it
+// no longer exists or is no longer pending email confirmation: the person may
+// have confirmed, or another path may have removed it, since the listing.
 // The count is of accounts deleted by this call; a second call purges nothing.
+// A failure on one account rolls that account back and does not stop the others:
+// the failures come back joined (errors.Join) after the count, which is of the
+// accounts purged despite them. A cancelled ctx stops the loop.
 func PurgeUnconfirmedSignups(ctx context.Context, store domain.Store, now time.Time) (purged int, err error) {
 	cutoff := now.Add(-7 * 24 * time.Hour)
 	stale, err := store.Repos().Users.ListByStatusCreatedBefore(ctx, domain.UserStatusPendingEmail, cutoff, domain.ListLimitMax)
 	if err != nil {
 		return 0, fmt.Errorf("accounts: purge unconfirmed signups: list accounts: %w", err)
 	}
+	var failures []error
 	for _, u := range stale {
+		if ctx.Err() != nil {
+			failures = append(failures, ctx.Err())
+			break
+		}
+		deleted := false
 		txErr := store.WithTx(ctx, func(ctx context.Context, r domain.Repos) error {
+			deleted = false // the callback may run again on a retry
+			cur, err := r.Users.ByID(ctx, u.ID)
+			if errors.Is(err, domain.ErrNotFound) {
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("accounts: purge unconfirmed signups: find user: %w", err)
+			}
+			if cur.Status != domain.UserStatusPendingEmail {
+				return nil
+			}
 			if err := profileDeleteOwnCollectives(ctx, r, u.ID); err != nil {
 				return err
 			}
 			if err := r.Users.Delete(ctx, u.ID); err != nil {
 				return fmt.Errorf("accounts: purge unconfirmed signups: delete user: %w", err)
 			}
+			deleted = true
 			return nil
 		})
 		if txErr != nil {
-			return purged, txErr
+			failures = append(failures, txErr)
+			continue
 		}
-		purged++
+		if deleted {
+			purged++
+		}
 	}
-	return purged, nil
+	return purged, errors.Join(failures...)
 }
 
 // profileDeleteOwnCollectives deletes the pending collectives the account

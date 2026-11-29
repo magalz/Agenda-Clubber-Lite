@@ -81,14 +81,17 @@ func TestCreateAdminCreatesAnActiveAdmin(t *testing.T) {
 			if u.Name != "Ana Admin" || u.Email != "ana@example.com" || u.Phone != tc.wantPhone {
 				t.Errorf("name, email, phone = %q, %q, %q; want %q, %q, %q", u.Name, u.Email, u.Phone, "Ana Admin", "ana@example.com", tc.wantPhone)
 			}
-			if u.Status != domain.UserStatusActive || !u.IsAdmin || u.ApprovedBy != "" || u.FailedLogins != 0 {
-				t.Errorf("status = %q, admin = %v, approved by %q, failed logins = %d; want an active admin nobody approved", u.Status, u.IsAdmin, u.ApprovedBy, u.FailedLogins)
+			if u.Status != domain.UserStatusActive || !u.IsAdmin || u.ApprovedBy != "" {
+				t.Errorf("status = %q, admin = %v, approved by %q; want an active admin nobody approved", u.Status, u.IsAdmin, u.ApprovedBy)
 			}
-			if u.EmailVerifiedAt == nil {
-				t.Fatal("EmailVerifiedAt is unset, want now")
+			if u.EmailVerifiedAt == nil || u.TermsAcceptedAt == nil {
+				t.Fatalf("EmailVerifiedAt = %v, TermsAcceptedAt = %v; want both set to now", u.EmailVerifiedAt, u.TermsAcceptedAt)
+			}
+			if u.TermsVersion != domain.CurrentTermsVersion {
+				t.Errorf("TermsVersion = %q, want %q", u.TermsVersion, domain.CurrentTermsVersion)
 			}
 			for name, got := range map[string]time.Time{
-				"EmailVerifiedAt": *u.EmailVerifiedAt, "PasswordChangedAt": u.PasswordChangedAt, "CreatedAt": u.CreatedAt, "UpdatedAt": u.UpdatedAt,
+				"EmailVerifiedAt": *u.EmailVerifiedAt, "TermsAcceptedAt": *u.TermsAcceptedAt, "PasswordChangedAt": u.PasswordChangedAt, "CreatedAt": u.CreatedAt, "UpdatedAt": u.UpdatedAt,
 			} {
 				if got.Before(before) || got.After(after) || !got.Equal(u.CreatedAt) {
 					t.Errorf("%s = %v, want the one moment of creation, in [%v, %v]", name, got, before, after)

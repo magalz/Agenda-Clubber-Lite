@@ -45,7 +45,6 @@ func (noStore) Repos() domain.Repos { return domain.Repos{} }
 func (noStore) WithTx(context.Context, func(context.Context, domain.Repos) error) error {
 	panic("main test: noStore.WithTx")
 }
-func (noStore) Ping(context.Context) error  { return nil }
 func (noStore) Close(context.Context) error { return nil }
 
 func getenvOf(kv ...string) func(string) string {
@@ -103,9 +102,9 @@ const unreachableURI = "mongodb://dbuser:" + uriSecret + "@127.0.0.1:1/?directCo
 
 const uriSecret = "uri-secret-7f3a"
 
-// prodSMTP is the SMTP setting production needs: a host and a login (TLS and
+// prodSMTP is the setting production needs: a trusted proxy CIDR, an SMTP host and a login (TLS and
 // authentication are mandatory there). Nothing connects to it.
-var prodSMTP = []string{"SMTP_HOST", "smtp.example", "SMTP_USERNAME", "smtp-user-9b2e", "SMTP_PASSWORD", "smtp-pass-9b2e"}
+var prodSMTP = []string{"TRUSTED_PROXY_CIDRS", "10.0.0.0/8", "SMTP_HOST", "smtp.example", "SMTP_USERNAME", "smtp-user-9b2e", "SMTP_PASSWORD", "smtp-pass-9b2e"}
 
 // mongoEnv returns MONGO_URI and MONGO_DB for a run on a database of its own,
 // which is dropped when the test ends. Without MONGO_TEST_URI the test is
@@ -157,7 +156,7 @@ func TestRunServeWithoutMongoURIFails(t *testing.T) {
 	for _, args := range [][]string{nil, {"serve"}} {
 		var stdout, stderr bytes.Buffer
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		code := run(ctx, args, getenvOf("APP_ORIGIN", "http://"+addr, "APP_ADDR", addr), nil, &stdout, &stderr)
+		code := run(ctx, args, getenvOf("APP_ORIGIN", "http://"+addr, "APP_ADDR", addr, "TRUSTED_PROXY_CIDRS", "10.0.0.0/8"), nil, &stdout, &stderr)
 		cancel()
 		if code != 1 {
 			t.Errorf("run(%v) = %d, want 1", args, code)
@@ -175,7 +174,7 @@ func TestRunServeRejectedMongoURIIsNotEchoed(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	env := getenvOf("APP_ORIGIN", "http://"+addr, "APP_ADDR", addr,
+	env := getenvOf("APP_ORIGIN", "http://"+addr, "APP_ADDR", addr, "TRUSTED_PROXY_CIDRS", "10.0.0.0/8",
 		"MONGO_URI", "postgres://dbuser:uri-secret@db.example:5432/agenda")
 	if code := run(ctx, []string{"serve"}, env, nil, &stdout, &stderr); code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
@@ -1042,6 +1041,17 @@ type fakeOutbox struct {
 	mu     sync.Mutex
 	msg    *domain.OutboxMessage
 	failed chan string
+
+	deleteCalls  atomic.Int32
+	deleteCutoff atomic.Pointer[time.Time]
+	deleted      int
+	deleteErr    error
+}
+
+func (f *fakeOutbox) DeleteFinishedBefore(_ context.Context, cutoff time.Time) (int, error) {
+	f.deleteCutoff.Store(&cutoff)
+	f.deleteCalls.Add(1)
+	return f.deleted, f.deleteErr
 }
 
 func (f *fakeOutbox) Claim(context.Context, time.Time, time.Duration, int) ([]domain.OutboxMessage, error) {
@@ -1119,7 +1129,7 @@ func TestStartJobsStopWaitsForTheCleanup(t *testing.T) {
 	release := make(chan struct{})
 	var once sync.Once
 	sessions := &fakeSessions{entered: make(chan struct{}, 1), release: release}
-	stop := startTestJobs(t, discardLog(), domain.Repos{Sessions: sessions, Tokens: &fakeTokens{}}, nil)
+	stop := startTestJobs(t, discardLog(), domain.Repos{Sessions: sessions, Tokens: &fakeTokens{}, Outbox: &fakeOutbox{}, AuditEntries: &fakeAudit{}}, nil)
 	t.Cleanup(func() { once.Do(func() { close(release) }) }) // runs before stop's own cleanup
 	waitFor(t, sessions.entered, "the cleanup to start")
 
@@ -1144,7 +1154,7 @@ func TestStartJobsStopWaitsForTheCleanup(t *testing.T) {
 func TestStartJobsStopGivesUpAfterItsTimeout(t *testing.T) {
 	release := make(chan struct{})
 	sessions := &fakeSessions{entered: make(chan struct{}, 1), release: release}
-	stop := startTestJobs(t, discardLog(), domain.Repos{Sessions: sessions, Tokens: &fakeTokens{}}, nil)
+	stop := startTestJobs(t, discardLog(), domain.Repos{Sessions: sessions, Tokens: &fakeTokens{}, Outbox: &fakeOutbox{}, AuditEntries: &fakeAudit{}}, nil)
 	t.Cleanup(func() { close(release) }) // runs before stop's own cleanup
 	waitFor(t, sessions.entered, "the cleanup to start")
 
@@ -1165,7 +1175,7 @@ func TestStartJobsCleansUpOnEveryTick(t *testing.T) {
 	sessions := &fakeSessions{err: errors.New("sessions boom")}
 	tokens := &fakeTokens{removed: 3}
 	var buf bytes.Buffer
-	stop := startTestJobs(t, slog.New(slog.NewTextHandler(&buf, nil)), domain.Repos{Sessions: sessions, Tokens: tokens}, nil)
+	stop := startTestJobs(t, slog.New(slog.NewTextHandler(&buf, nil)), domain.Repos{Sessions: sessions, Tokens: tokens, Outbox: &fakeOutbox{}, AuditEntries: &fakeAudit{}}, nil)
 
 	// A failing session purge must not keep the token purge from running.
 	waitUntil(t, "three runs of the cleanup", func() bool { return sessions.calls.Load() >= 3 && tokens.calls.Load() >= 3 })
@@ -1190,11 +1200,47 @@ func TestStartJobsCleansUpOnEveryTick(t *testing.T) {
 func TestPurgeExpiredLogsEachCountEvenWhenNothingWasRemoved(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
-	purgeExpired(context.Background(), log, domain.Repos{Sessions: &fakeSessions{}, Tokens: &fakeTokens{}})
+	purgeExpired(context.Background(), log, domain.Repos{Sessions: &fakeSessions{}, Tokens: &fakeTokens{}, Outbox: &fakeOutbox{}, AuditEntries: &fakeAudit{}})
 	for _, want := range []string{`level=INFO msg="cleanup: expired sessions removed" count=0`, `level=INFO msg="cleanup: expired tokens removed" count=0`} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("log = %q, want %q", buf.String(), want)
 		}
+	}
+}
+
+// The cleanup deletes the sent and given-up emails older than outboxRetention
+// (30 days), logs the count, and a failure of it does not stop the other steps.
+func TestPurgeExpiredDeletesTheFinishedEmailsOlderThanThirtyDays(t *testing.T) {
+	if outboxRetention != 30*24*time.Hour {
+		t.Fatalf("outboxRetention = %v, want 30 days", outboxRetention)
+	}
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	outbox := &fakeOutbox{deleted: 4}
+	tokens := &fakeTokens{}
+	before := time.Now().UTC()
+	purgeExpired(context.Background(), log, domain.Repos{Sessions: &fakeSessions{}, Tokens: tokens, Outbox: outbox, AuditEntries: &fakeAudit{}})
+	after := time.Now().UTC()
+
+	if outbox.deleteCalls.Load() != 1 {
+		t.Fatalf("DeleteFinishedBefore called %d times, want 1", outbox.deleteCalls.Load())
+	}
+	cutoff := *outbox.deleteCutoff.Load()
+	if cutoff.Before(before.Add(-outboxRetention)) || cutoff.After(after.Add(-outboxRetention)) {
+		t.Errorf("cutoff = %v, want now minus 30 days (between %v and %v)", cutoff, before.Add(-outboxRetention), after.Add(-outboxRetention))
+	}
+	if want := `level=INFO msg="cleanup: finished emails removed" count=4`; !strings.Contains(buf.String(), want) {
+		t.Errorf("log = %q, want %q", buf.String(), want)
+	}
+
+	buf.Reset()
+	failing := &fakeOutbox{deleteErr: errors.New("outbox boom")}
+	purgeExpired(context.Background(), log, domain.Repos{Sessions: &fakeSessions{}, Tokens: tokens, Outbox: failing, AuditEntries: &fakeAudit{}})
+	if !strings.Contains(buf.String(), "outbox boom") || strings.Contains(buf.String(), "finished emails removed") {
+		t.Errorf("log = %q, want the failure logged and no count", buf.String())
+	}
+	if tokens.calls.Load() != 2 {
+		t.Errorf("token purge ran %d times, want 2 (the outbox failure stops nothing)", tokens.calls.Load())
 	}
 }
 
@@ -1264,7 +1310,7 @@ func TestStartJobsSendsPasswordRemindersDaily(t *testing.T) {
 	store := noStore{}
 	var buf bytes.Buffer
 	stop := startJobs(context.Background(), slog.New(slog.NewTextHandler(&buf, nil)),
-		store, domain.Repos{Sessions: &fakeSessions{}, Tokens: &fakeTokens{}}, "https://agenda.example", nil)
+		store, domain.Repos{Sessions: &fakeSessions{}, Tokens: &fakeTokens{}, Outbox: &fakeOutbox{}, AuditEntries: &fakeAudit{}}, "https://agenda.example", nil)
 	t.Cleanup(func() { stop(5 * time.Second) })
 
 	awaitPass := func(what string) {
@@ -1383,7 +1429,7 @@ func TestStartJobsPurgesUnconfirmedSignupsDaily(t *testing.T) {
 	store := noStore{}
 	var buf bytes.Buffer
 	stop := startJobs(context.Background(), slog.New(slog.NewTextHandler(&buf, nil)),
-		store, domain.Repos{Sessions: &fakeSessions{}, Tokens: &fakeTokens{}}, "", nil)
+		store, domain.Repos{Sessions: &fakeSessions{}, Tokens: &fakeTokens{}, Outbox: &fakeOutbox{}, AuditEntries: &fakeAudit{}}, "", nil)
 	t.Cleanup(func() { stop(5 * time.Second) })
 
 	awaitPass := func(what string) {
@@ -1419,16 +1465,13 @@ func TestStartJobsPurgesUnconfirmedSignupsDaily(t *testing.T) {
 	logs := buf.String()
 	for _, want := range []string{
 		`level=INFO msg="daily: unconfirmed signups purged" count=2`,
-		`level=ERROR msg="daily: unconfirmed signups failed" err="purge boom"`,
+		// The purge goes on after a failed account and returns the count with
+		// the error, so the failed pass logs both (here it purged none).
+		`level=ERROR msg="daily: unconfirmed signups failed" count=0 err="purge boom"`,
 		`level=INFO msg="daily: unconfirmed signups purged" count=4`,
 	} {
 		if !strings.Contains(logs, want) {
 			t.Errorf("log = %q, want %q", logs, want)
-		}
-	}
-	for _, line := range strings.Split(logs, "\n") {
-		if strings.Contains(line, "unconfirmed signups failed") && strings.Contains(line, "count=") {
-			t.Errorf("the failed pass also logged a count: %q", line)
 		}
 	}
 	for _, leak := range []string{"@", "id=", "email=", "name="} {

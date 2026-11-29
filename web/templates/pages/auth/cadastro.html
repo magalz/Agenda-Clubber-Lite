@@ -1,7 +1,7 @@
 {{/* Signup form. Data is a signupPage. It posts without JavaScript: the radios are required and the hidden collective_id
      stays empty, so the typed collective name creates a new collective. Field names equal the keys of the signup
      service's errors, except that the "collective" error shows under collective_name.
-     Three Alpine components (web/static/js/app.js) enhance it; the form works the same without them:
+     Four Alpine components (web/static/js/app.js) enhance it; the form works the same without them:
        phoneMask         on #phone: shows (00) 00000-0000 or (00) 0000-0000 while the person types. The masked text is
                          what posts; the server keeps only the digits.
        passwordFields    around the password partial (see password-fields): the live checklist and the confirmation
@@ -11,11 +11,16 @@
                          /coletivos/sugestoes into #collective-suggestions-box. Picking sets #collective_id; any typing
                          clears it. A name with no pick is a new collective: the script selects Administrador and disables Membro,
                          and swaps the text of #role-hint to say why. The served HTML never disables a radio.
+       termsAccept       around the two legal documents (.terms-scroll, the region) and the acceptance box: the script
+                         disables the box (:disabled="locked") and shows #aceite-hint until the region is scrolled to its
+                         end (@scroll="check"), then enables it for good. The served HTML never disables the box and the
+                         hint is hidden in it; the server's rule decides without the script. The text is the legal-termos and
+                         legal-privacidade partials, the same ones /termos and /privacidade show.
      The picker's handlers sit on the kind fieldset (change) and on the .field around the name (mouse, delegated to
      the suggestion buttons), because the box itself stays an empty div. The box comes right after the input, so the
      list opens under it and a screen reader reads the options next.
      CSS: status, status--error, stack, stack--sm, field, label, label--required, hint, input, check, radio-card,
-     uppercase-label, btn, btn--solid (components.css). */}}
+     uppercase-label, btn, btn--solid, terms-accept, terms-scroll, legal, legal__doc (components.css). */}}
 {{define "content"}}<div class="stack">
   {{with .Data.Notice}}<p class="status status--error" role="alert">{{.}}</p>{{end}}
   <form class="stack" method="post" action="/cadastro">
@@ -59,6 +64,23 @@
       <p class="hint" id="role-hint">quem cria um coletivo novo entra como administrador (master)</p>
       {{template "field-error" (dict "Errors" .Errors "Field" "role")}}
     </fieldset>
+    </div>
+    <div class="stack terms-accept" x-data="termsAccept">
+      <div class="terms-scroll stack stack--lg" tabindex="0" role="region" aria-label="Termos de Uso e Aviso de Privacidade" @scroll="check">
+        <section class="legal stack">
+          <h2 class="legal__doc">Termos de Uso</h2>
+          {{template "legal-termos"}}
+        </section>
+        <section class="legal stack">
+          <h2 class="legal__doc">Aviso de Privacidade</h2>
+          {{template "legal-privacidade"}}
+        </section>
+      </div>
+      <div class="field">
+        <label class="check"><input type="checkbox" name="aceite" value="1" required :disabled="locked" aria-describedby="aceite-hint{{with index .Errors "aceite"}} erro-aceite{{end}}"{{with index .Errors "aceite"}} aria-invalid="true"{{end}}> <span>tenho 18 anos ou mais e li e aceito os <a href="/termos" target="_blank" rel="noopener noreferrer">Termos de Uso</a> e o <a href="/privacidade" target="_blank" rel="noopener noreferrer">Aviso de Privacidade</a></span></label>
+        <p class="hint" id="aceite-hint" hidden :hidden="unlocked">role o texto até o fim para liberar a caixa</p>
+        {{template "field-error" (dict "Errors" .Errors "Field" "aceite")}}
+      </div>
     </div>
     <button class="btn btn--solid" type="submit">[→] CRIAR CONTA</button>
   </form>

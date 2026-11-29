@@ -87,7 +87,7 @@ jobs:
           fail_ci_if_error: false
 
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
   browser:
     runs-on: ubuntu-latest
@@ -137,6 +137,11 @@ jobs:
         with:
           persist-credentials: false
 
-      # Build only: nothing is pushed. Production builds on its own host.
-      - name: Build the image
-        run: docker build --platform linux/amd64 -f deploy/Containerfile -t agenda:ci .
+      # Build only: nothing is pushed. Production builds on its own host (linux/arm64).
+      # The builder stage runs on the build platform and cross-compiles, and the final
+      # stage only copies the binary, so no QEMU is needed for either platform.
+      - name: Build the image (linux/amd64)
+        run: docker build --platform linux/amd64 -f deploy/Containerfile -t agenda:ci-amd64 .
+
+      - name: Build the image (linux/arm64)
+        run: docker build --platform linux/arm64 -f deploy/Containerfile -t agenda:ci-arm64 .

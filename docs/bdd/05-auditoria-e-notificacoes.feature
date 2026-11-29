@@ -88,3 +88,20 @@ Funcionalidade: Trilha de Auditoria e Notificações Transacionais
     Dado um worker enviando mensagem via "SMTPSender" autenticado cujo servidor recusa o destinatário ecoando e-mail e login
     Quando o worker registra a falha via "Outbox.MarkFailed" e escreve no log estruturado "slog"
     Então nem o log nem o campo "LastError" armazenado na outbox contêm usuário SMTP, senha ou e-mail do destinatário
+
+  @BDD-05-11 @BDR-006 @UAT-S10-06 @coberto @borda
+  Cenário: Limpeza horária apaga as entradas de auditoria com mais de 12 meses e mantém as demais
+    Dado entradas de auditoria mais antigas que 12 meses corridos, uma exatamente no corte e outras mais recentes
+    Quando a limpeza horária "purgeExpired" executa com corte igual a agora menos 12 meses ("auditRetentionMonths")
+    Então "AuditEntries.DeleteBefore" apaga as entradas anteriores ao corte, mantém a que está exatamente nele e devolve a contagem
+    E o log registra apenas a contagem apagada ("cleanup: old audit entries removed")
+    Mas se a exclusão falhar, o erro é registrado em "Error" e a limpeza de sessões, tokens e outbox continua
+
+  @BDD-05-12 @BDR-006 @BDR-002 @UAT-S2-02 @UAT-S10-02 @coberto @seguranca
+  Cenário: Aviso de novo cadastro ao Admin não leva dados pessoais de quem se cadastrou
+    Dado uma pessoa com nome, e-mail, telefone e dois coletivos que acaba de confirmar o e-mail em "POST /confirmar"
+    E dois Admins ativos, um Admin desativado e uma conta comum
+    Quando "ConfirmEmail" enfileira o aviso "admin_new_signup"
+    Então cada Admin ativo recebe uma mensagem com o assunto "Novo cadastro para analisar" e o link absoluto de "/admin"
+    E nem o assunto, nem o texto, nem o HTML contêm o nome, o e-mail, o telefone ou o nome dos coletivos da pessoa, e "AdminNewSignupData" tem um único campo, "AdminLink"
+    Mas sem nenhum Admin ativo nada é enfileirado

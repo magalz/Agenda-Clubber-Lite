@@ -28,17 +28,56 @@ type App struct {
 	Limits Limits
 }
 
-// Limits are the per-flow rate limiters. They live in memory, so each process
-// has its own count.
+// Limits are the rate limiters, one table for each action so that filling the
+// keys of one (a limiter refuses new keys when its table is full) never refuses
+// another. A client is an IPv4 address or an IPv6 /64 (see clientKey). They live
+// in memory, so each process has its own count.
 type Limits struct {
-	Login            *auth.Limiter // 10 per minute per IP: login, and the reset form (key "reset:")
-	Signup           *auth.Limiter // 5 per hour per IP
-	SignupEmail      *auth.Limiter // 5 per hour per email hash
-	EmailAction      *auth.Limiter // 5 per hour per IP: resend confirmation, forgot password
-	EmailActionEmail *auth.Limiter // 5 per hour per email hash: resend confirmation, forgot password, profile email change
-	Suggestions      *auth.Limiter // 60 per minute per IP
-	PasswordCheck    *auth.Limiter // 30 per minute per user
-	Requests         *auth.Limiter // 10 per hour per user: join requests, new collectives and renames
+	Login             *auth.Limiter // 10 per minute per client: login
+	Confirm           *auth.Limiter // 10 per minute per client: POST /confirmar and POST /confirmar-email
+	Reset             *auth.Limiter // 10 per minute per client: the reset form
+	Signup            *auth.Limiter // 5 per hour per client
+	SignupEmail       *auth.Limiter // 5 per hour per email hash
+	Resend            *auth.Limiter // 5 per hour per client: resend confirmation
+	ResendEmail       *auth.Limiter // 5 per hour per email hash: resend confirmation
+	Forgot            *auth.Limiter // 5 per hour per client: forgot password
+	ForgotEmail       *auth.Limiter // 5 per hour per email hash: forgot password
+	ProfileEmail      *auth.Limiter // 5 per hour per client: profile email change
+	ProfileEmailEmail *auth.Limiter // 5 per hour per email hash: profile email change
+	Suggestions       *auth.Limiter // 60 per minute per client
+	PasswordCheck     *auth.Limiter // 30 per minute per user
+	PasswordFailures  *auth.Limiter // 5 wrong passwords per 15 minutes per client: the login block
+	Requests          *auth.Limiter // 10 per hour per user: join requests, new collectives and renames
+	AnonymousMail     *auth.Limiter // 100 per 24 hours for the whole site: emails the flows without login trigger
+}
+
+// The budget of emails that the flows without login (sign-up, resend
+// confirmation, forgot password) may trigger, counted for the whole site. The
+// SMTP account is on a free plan of 1,000 emails a month, all of it available
+// to this site, so one day of abuse can cost at most a tenth of the month and
+// the operator sees it in the log before the rest is gone. The flows behind a
+// login (decisions, join requests, password reminders, the profile email
+// change) are not charged: only a signed-in person can trigger them.
+const (
+	anonymousMailBudget = 100
+	anonymousMailWindow = 24 * time.Hour
+)
+
+// anonymousMailKey is the one key of the budget: it counts the whole site.
+const anonymousMailKey = "anonymous-mail"
+
+// chargeAnonymousMail spends one unit of the site-wide budget for an email the
+// named flow without login may queue, whether or not one ends up queued (the
+// answer must not tell which requests queue). It is the last limiter a flow
+// checks, so a request another limiter or the validation refused spends nothing.
+// A refusal is logged as an Error, with the action and nothing about the person,
+// because it means the budget is spent and the operator should look.
+func (a *App) chargeAnonymousMail(action string, now time.Time) bool {
+	if a.Limits.AnonymousMail.Allow(anonymousMailKey, now) {
+		return true
+	}
+	a.Log.Error("anonymous email budget spent", "action", action)
+	return false
 }
 
 // NewApp builds an App from a validated configuration. It panics if the
@@ -78,14 +117,22 @@ func NewApp(cfg config.Config, log *slog.Logger, store domain.Store) *App {
 		Assets: assets,
 		Render: render,
 		Limits: Limits{
-			Login:            auth.NewLimiter(10, time.Minute),
-			Signup:           auth.NewLimiter(5, time.Hour),
-			SignupEmail:      auth.NewLimiter(5, time.Hour),
-			EmailAction:      auth.NewLimiter(5, time.Hour),
-			EmailActionEmail: auth.NewLimiter(5, time.Hour),
-			Suggestions:      auth.NewLimiter(60, time.Minute),
-			PasswordCheck:    auth.NewLimiter(30, time.Minute),
-			Requests:         auth.NewLimiter(10, time.Hour),
+			Login:             auth.NewLimiter(10, time.Minute),
+			Confirm:           auth.NewLimiter(10, time.Minute),
+			Reset:             auth.NewLimiter(10, time.Minute),
+			Signup:            auth.NewLimiter(5, time.Hour),
+			SignupEmail:       auth.NewLimiter(5, time.Hour),
+			Resend:            auth.NewLimiter(5, time.Hour),
+			ResendEmail:       auth.NewLimiter(5, time.Hour),
+			Forgot:            auth.NewLimiter(5, time.Hour),
+			ForgotEmail:       auth.NewLimiter(5, time.Hour),
+			ProfileEmail:      auth.NewLimiter(5, time.Hour),
+			ProfileEmailEmail: auth.NewLimiter(5, time.Hour),
+			Suggestions:       auth.NewLimiter(60, time.Minute),
+			PasswordCheck:     auth.NewLimiter(30, time.Minute),
+			PasswordFailures:  auth.NewLimiter(5, 15*time.Minute),
+			Requests:          auth.NewLimiter(10, time.Hour),
+			AnonymousMail:     auth.NewLimiter(anonymousMailBudget, anonymousMailWindow),
 		},
 	}
 }
@@ -136,6 +183,7 @@ func (a *App) Router() *gin.Engine {
 	a.collectivesRoutes(public, authed)
 	a.collectiveRoutes(public, authed)
 	a.profileRoutes(public, authed)
+	a.legalRoutes(public, authed)
 
 	// The site admin's pages sit under /admin on the authed group, so an
 	// anonymous visitor is sent to the login page and a signed-in non-admin
@@ -170,12 +218,13 @@ func (a *App) requestLog() gin.HandlerFunc {
 }
 
 // recovery turns a handler panic into a logged 500 instead of a dropped
-// connection.
+// connection. It logs the type of the panic value and the stack, never the
+// value: a handler could have built it from request data.
 func (a *App) recovery() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		defer func() {
 			if v := recover(); v != nil {
-				a.Log.Error("panic recovered", "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
+				a.Log.Error("panic recovered", "panic_type", fmt.Sprintf("%T", v), "stack", string(debug.Stack()))
 				if !c.Writer.Written() {
 					c.String(http.StatusInternalServerError, "erro interno")
 				}

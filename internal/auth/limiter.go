@@ -56,14 +56,7 @@ func (l *Limiter) Allow(key string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	if !now.Before(l.nextSweep) {
-		for k, e := range l.keys {
-			if !now.Before(e.start.Add(l.window)) {
-				delete(l.keys, k)
-			}
-		}
-		l.nextSweep = now.Add(l.window)
-	}
+	l.sweep(now)
 
 	e, known := l.keys[key]
 	switch {
@@ -79,4 +72,32 @@ func (l *Limiter) Allow(key string, now time.Time) bool {
 		l.keys[key] = limiterEntry{start: now, hits: 1}
 	}
 	return true
+}
+
+// sweep drops the keys whose window has ended, at most once per window. The
+// caller holds mu.
+func (l *Limiter) sweep(now time.Time) {
+	if now.Before(l.nextSweep) {
+		return
+	}
+	for k, e := range l.keys {
+		if !now.Before(e.start.Add(l.window)) {
+			delete(l.keys, k)
+		}
+	}
+	l.nextSweep = now.Add(l.window)
+}
+
+// Blocked reports whether key is over its limit at now, without counting a hit.
+// It fails closed like Allow: while the table holds maxKeys keys, a key it does
+// not know is blocked, because Allow would refuse to record it.
+func (l *Limiter) Blocked(key string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.sweep(now)
+	e, known := l.keys[key]
+	if !known {
+		return len(l.keys) >= l.maxKeys
+	}
+	return now.Before(e.start.Add(l.window)) && e.hits >= l.limit
 }

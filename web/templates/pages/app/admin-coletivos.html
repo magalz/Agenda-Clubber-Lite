@@ -34,7 +34,8 @@
           <label class="check"><input type="checkbox" name="locked" value="1"{{if .Locked}} checked{{end}} aria-describedby="{{.Base}}-congelar"> congelar membros e nome</label>
           <p class="hint" id="{{.Base}}-congelar">ninguém decide pedidos de entrada, promove, rebaixa nem renomeia, e novos pedidos de entrada são recusados.</p>
           <label class="label" for="{{.Base}}-motivo">motivo (opcional)</label>
-          <textarea class="textarea" id="{{.Base}}-motivo" name="reason" maxlength="500"></textarea>
+          <textarea class="textarea" id="{{.Base}}-motivo" name="reason" maxlength="500" aria-describedby="{{.Base}}-motivo-dica"></textarea>
+          {{template "reason-hint" (printf "%s-motivo" .Base)}}
           <button class="btn btn--outline btn--sm" type="submit">[→] SALVAR<span class="sr-only"> {{.Name}}</span></button>
         </form>
       </div>

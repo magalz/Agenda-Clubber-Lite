@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/magalz/agenda-clubber-lite/internal/accounts"
 	"github.com/magalz/agenda-clubber-lite/internal/auth"
 	"github.com/magalz/agenda-clubber-lite/internal/domain"
 )
@@ -24,11 +23,11 @@ const (
 	loginTestWrong    = "Senha-Errada-2"
 )
 
-// The messages the login page shows. A wrong password and a locked account get
-// the one and the same message (loginMsgFailed), so a lock does not tell that an
-// e-mail is registered.
+// The messages the login page shows. A wrong password and a blocked client get
+// the one and the same message (loginMsgFailed), so the block does not tell that
+// an e-mail is registered.
 const (
-	loginMsgFailed          = "e-mail ou senha incorretos. depois de 5 tentativas erradas, a conta fica bloqueada por 15 minutos."
+	loginMsgFailed          = "e-mail ou senha incorretos. depois de 5 tentativas erradas, esta conexão espera até 15 minutos."
 	loginMsgPendingEmail    = "confirme seu e-mail antes de entrar."
 	loginMsgPendingApproval = "seu cadastro aguarda a aprovação do admin. você recebe um e-mail quando for aprovado."
 	loginMsgDisabled        = "esta conta está desativada. fale com "
@@ -195,7 +194,7 @@ func TestLoginPageSendsASignedInUserOn(t *testing.T) {
 
 func TestLoginSuccess(t *testing.T) {
 	e := newLoginEnv(t)
-	u := e.user(t, func(u *domain.User) { u.FailedLogins = 2 })
+	e.user(t)
 
 	rec := e.signIn("  ANA@Agenda.Test ", loginTestPassword, "/eventos/12")
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/eventos/12" {
@@ -213,9 +212,6 @@ func TestLoginSuccess(t *testing.T) {
 		t.Error("the cookie names no stored session")
 	}
 
-	if got, err := e.store.Repos().Users.ByID(context.Background(), u.ID); err != nil || got.FailedLogins != 0 {
-		t.Errorf("FailedLogins = %d (err %v), want 0 after a login", got.FailedLogins, err)
-	}
 	home := serve(e.r, http.MethodGet, "/", withCookie(c))
 	if home.Code != http.StatusOK {
 		t.Errorf("GET / with the new session = %d, want 200", home.Code)
@@ -292,7 +288,6 @@ func TestLoginWithAnExpiredPasswordStillSignsIn(t *testing.T) {
 // --- POST /entrar, failures ---
 
 func TestLoginFailures(t *testing.T) {
-	soon := webTestNow.Add(10 * time.Minute)
 	for _, tc := range []struct {
 		name     string
 		mutate   func(*domain.User) // nil: no user at all
@@ -302,7 +297,6 @@ func TestLoginFailures(t *testing.T) {
 	}{
 		{"unknown email", nil, "ninguem@agenda.test", loginTestPassword, loginMsgFailed},
 		{"wrong password", func(*domain.User) {}, loginTestEmail, loginTestWrong, loginMsgFailed},
-		{"locked", func(u *domain.User) { u.LockedUntil = &soon }, loginTestEmail, loginTestPassword, loginMsgFailed},
 		{"pending email", func(u *domain.User) { u.Status = domain.UserStatusPendingEmail }, loginTestEmail, loginTestPassword, loginMsgPendingEmail},
 		{"pending approval", func(u *domain.User) { u.Status = domain.UserStatusPendingApproval }, loginTestEmail, loginTestPassword, loginMsgPendingApproval},
 		{"disabled", func(u *domain.User) { u.Status = domain.UserStatusDisabled }, loginTestEmail, loginTestPassword, loginMsgDisabled},
@@ -400,57 +394,107 @@ func TestLoginDisabledPointsToTheContactAddress(t *testing.T) {
 		`<a href="mailto:ignisdev@magalz.space">ignisdev@magalz.space</a>`)
 }
 
-// The lock is real (it is in the store) but the page never says so: every wrong
-// password, the one that locks included, and the right password under the lock
-// get the same message.
-func TestLoginLocksTheAccountAfterFiveWrongPasswords(t *testing.T) {
-	e := newLoginEnv(t)
-	u := e.user(t)
-	locked := func() bool {
-		t.Helper()
-		got, err := e.store.Repos().Users.ByID(context.Background(), u.ID)
-		if err != nil {
-			t.Fatalf("ByID: %v", err)
-		}
-		return got.LockedUntil != nil && got.LockedUntil.After(e.app.Now())
-	}
-
-	for i := 1; i < accounts.LoginMaxFailures; i++ {
-		rec := e.signIn(loginTestEmail, loginTestWrong, "")
-		if rec.Code != http.StatusUnauthorized || !strings.Contains(loginStatus(t, rec.Body.String()), loginMsgFailed) {
-			t.Fatalf("wrong password %d: %d, want 401 with %q", i, rec.Code, loginMsgFailed)
-		}
-		if locked() {
-			t.Fatalf("the account is locked after %d wrong passwords", i)
-		}
-	}
-	rec := e.signIn(loginTestEmail, loginTestWrong, "")
-	if rec.Code != http.StatusUnauthorized || !strings.Contains(loginStatus(t, rec.Body.String()), loginMsgFailed) {
-		t.Fatalf("the fifth wrong password: %d, want 401 with %q", rec.Code, loginMsgFailed)
-	}
-	if !locked() {
-		t.Fatal("the account is not locked in the store after the fifth wrong password")
-	}
-
-	// The right password does not get through a lock, and it is told the same.
-	rec = e.signIn(loginTestEmail, loginTestPassword, "")
-	if rec.Code != http.StatusUnauthorized || !strings.Contains(loginStatus(t, rec.Body.String()), loginMsgFailed) {
-		t.Errorf("the right password while locked: %d, want 401 with %q", rec.Code, loginMsgFailed)
-	}
-	wantNoCookie(t, rec)
+// fromIP makes the request come from addr (an "ip:port" string).
+func fromIP(addr string) func(*http.Request) {
+	return func(req *http.Request) { req.RemoteAddr = addr }
 }
 
-// A lock must not tell which e-mails are registered: every wrong password for a
-// registered account (the fifth, which locks it, included) and for an unknown
-// e-mail gets the same status and the same page, but for the address typed.
+// Five wrong passwords from one client block it, whatever accounts it tried: the
+// sixth post, with the right password, gets the failed-login answer and no
+// session. The block ends 15 minutes after the first failure of the window; a
+// client elsewhere is not affected; no account is ever written.
+func TestLoginBlocksTheClientAfterFiveWrongPasswords(t *testing.T) {
+	e := newLoginEnv(t)
+	now := webTestNow
+	e.app.Now = func() time.Time { return now }
+	e.user(t)
+	const blocked = "192.0.2.50:4000"
+
+	tries := []string{loginTestEmail, "ninguem@agenda.test", loginTestEmail, "outro@agenda.test", loginTestEmail}
+	for i, email := range tries {
+		rec := e.signIn(email, loginTestWrong, "", fromIP(blocked))
+		if rec.Code != http.StatusUnauthorized || !strings.Contains(loginStatus(t, rec.Body.String()), loginMsgFailed) {
+			t.Fatalf("wrong password %d: %d, want 401 with %q", i+1, rec.Code, loginMsgFailed)
+		}
+		now = now.Add(time.Minute)
+	}
+
+	rec := e.signIn(loginTestEmail, loginTestPassword, "/eventos/12", fromIP(blocked))
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(loginStatus(t, rec.Body.String()), loginMsgFailed) {
+		t.Errorf("the right password from the blocked client: %d, want 401 with %q", rec.Code, loginMsgFailed)
+	}
+	wantNoCookie(t, rec)
+	wantAll(t, "kept input", rec.Body.String(), `value="`+loginTestEmail+`"`, `name="next" value="/eventos/12"`)
+
+	// Another client signs in to the same account meanwhile.
+	if rec := e.signIn(loginTestEmail, loginTestPassword, "", fromIP("192.0.2.51:4000")); rec.Code != http.StatusSeeOther {
+		t.Errorf("another client: status = %d, want 303", rec.Code)
+	}
+
+	// The window began at the first failure: still blocked just before the 15
+	// minutes, free at them.
+	now = webTestNow.Add(15*time.Minute - time.Second)
+	if rec := e.signIn(loginTestEmail, loginTestPassword, "", fromIP(blocked)); rec.Code != http.StatusUnauthorized {
+		t.Errorf("14m59s after the first failure: status = %d, want 401", rec.Code)
+	}
+	now = webTestNow.Add(15 * time.Minute)
+	if rec := e.signIn(loginTestEmail, loginTestPassword, "", fromIP(blocked)); rec.Code != http.StatusSeeOther {
+		t.Errorf("15m after the first failure: status = %d, want 303", rec.Code)
+	}
+
+	e.wantNoSecrets(t)
+}
+
+// A successful login does not clear the count: the failures of a client stay
+// until their window ends.
+func TestLoginSuccessDoesNotResetTheFailures(t *testing.T) {
+	e := newLoginEnv(t)
+	e.user(t)
+	from := fromIP("192.0.2.52:4000")
+
+	for range 4 {
+		e.signIn(loginTestEmail, loginTestWrong, "", from)
+	}
+	if rec := e.signIn(loginTestEmail, loginTestPassword, "", from); rec.Code != http.StatusSeeOther {
+		t.Fatalf("right password after 4 failures: status = %d, want 303", rec.Code)
+	}
+	e.signIn(loginTestEmail, loginTestWrong, "", from) // the fifth failure
+	if rec := e.signIn(loginTestEmail, loginTestPassword, "", from); rec.Code != http.StatusUnauthorized {
+		t.Errorf("after 5 failures with a login between: status = %d, want 401", rec.Code)
+	}
+}
+
+// Two addresses of one IPv6 /64 are one client.
+func TestLoginBlockIsPerIPv6Prefix(t *testing.T) {
+	e := newLoginEnv(t)
+	e.user(t)
+
+	for i := range 5 {
+		addr := "[2001:db8:1:2::1]:4000"
+		if i%2 == 1 {
+			addr = "[2001:db8:1:2:ffff::9]:4000"
+		}
+		e.signIn(loginTestEmail, loginTestWrong, "", fromIP(addr))
+	}
+	if rec := e.signIn(loginTestEmail, loginTestPassword, "", fromIP("[2001:db8:1:2:abcd::5]:4000")); rec.Code != http.StatusUnauthorized {
+		t.Errorf("a third address of the /64: status = %d, want 401", rec.Code)
+	}
+	if rec := e.signIn(loginTestEmail, loginTestPassword, "", fromIP("[2001:db8:1:3::1]:4000")); rec.Code != http.StatusSeeOther {
+		t.Errorf("another /64: status = %d, want 303", rec.Code)
+	}
+}
+
+// The block must not tell which e-mails are registered: every wrong password for
+// a registered account and for an unknown e-mail, the blocked ones included, gets
+// the same status and the same page, but for the address typed.
 func TestLoginAnswersTheSameForARegisteredAndAnUnknownEmail(t *testing.T) {
 	const unknown = "ninguem@agenda.test"
 	e := newLoginEnv(t)
-	u := e.user(t)
+	e.user(t)
 
-	for i := 1; i <= accounts.LoginMaxFailures; i++ {
-		registered := e.signIn(loginTestEmail, loginTestWrong, "/eventos/12")
-		stranger := e.signIn(unknown, loginTestWrong, "/eventos/12")
+	for i := 1; i <= 8; i++ {
+		registered := e.signIn(loginTestEmail, loginTestWrong, "/eventos/12", fromIP("192.0.2.60:4000"))
+		stranger := e.signIn(unknown, loginTestWrong, "/eventos/12", fromIP("192.0.2.61:4000"))
 		if registered.Code != stranger.Code {
 			t.Errorf("wrong password %d: status %d for a registered e-mail, %d for an unknown one", i, registered.Code, stranger.Code)
 		}
@@ -461,14 +505,12 @@ func TestLoginAnswersTheSameForARegisteredAndAnUnknownEmail(t *testing.T) {
 		}
 	}
 
-	// The premise: the last round did lock the registered account, so the answers
-	// above were the same with and without a lock.
-	got, err := e.store.Repos().Users.ByID(context.Background(), u.ID)
-	if err != nil {
-		t.Fatalf("ByID: %v", err)
+	// The premise: both clients are blocked by now, the account is not.
+	if rec := e.signIn(loginTestEmail, loginTestPassword, "", fromIP("192.0.2.60:4000")); rec.Code != http.StatusUnauthorized {
+		t.Errorf("the right password from a blocked client: status = %d, want 401", rec.Code)
 	}
-	if got.LockedUntil == nil || !got.LockedUntil.After(e.app.Now()) {
-		t.Errorf("LockedUntil = %v after %d wrong passwords, want a lock in the future", got.LockedUntil, accounts.LoginMaxFailures)
+	if rec := e.signIn(loginTestEmail, loginTestPassword, "", fromIP("192.0.2.62:4000")); rec.Code != http.StatusSeeOther {
+		t.Errorf("the right password from another client: status = %d, want 303", rec.Code)
 	}
 }
 
@@ -553,7 +595,7 @@ func TestLoginServerErrorsAre500AndLeakNothing(t *testing.T) {
 
 	t.Run("malformed stored hash", func(t *testing.T) {
 		e := newLoginEnv(t)
-		u := insertWebUser(t, e.store, loginTestEmail) // "placeholder-hash" is not a PHC string
+		insertWebUser(t, e.store, loginTestEmail) // "placeholder-hash" is not a PHC string
 
 		rec := e.signIn(loginTestEmail, loginTestPassword, "")
 		if rec.Code != http.StatusInternalServerError || rec.Body.String() != "erro interno" {
@@ -564,9 +606,6 @@ func TestLoginServerErrorsAre500AndLeakNothing(t *testing.T) {
 			t.Errorf("the failure was not logged:\n%s", e.logs)
 		}
 		e.wantNoSecrets(t)
-		if got, err := e.store.Repos().Users.ByID(context.Background(), u.ID); err != nil || got.FailedLogins != 0 {
-			t.Errorf("a broken hash counted %d failures (err %v), want 0", got.FailedLogins, err)
-		}
 	})
 }
 

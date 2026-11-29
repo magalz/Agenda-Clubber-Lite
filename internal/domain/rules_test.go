@@ -120,14 +120,18 @@ func TestUserValidate(t *testing.T) {
 		c("email not lowercase", func(u *User) { u.Email = "Bia@Example.COM" }, "email"),
 		c("email with surrounding spaces", func(u *User) { u.Email = " bia@example.com " }, "email"),
 
-		c("negative failed_logins", func(u *User) { u.FailedLogins = -1 }, "failed_logins"),
-		c("failed_logins 0", func(u *User) { u.FailedLogins = 0 }),
-		c("failed_logins 5", func(u *User) { u.FailedLogins = 5 }),
 		c("missing password hash", func(u *User) { u.PasswordHash = "" }, "password_hash"),
 
+		c("terms accepted with a version", func(u *User) { u.TermsAcceptedAt, u.TermsVersion = &t0, CurrentTermsVersion }),
+		c("terms date without a version", func(u *User) { u.TermsAcceptedAt = &t0 }, "terms_version"),
+		c("terms version without a date", func(u *User) { u.TermsVersion = CurrentTermsVersion }, "terms_accepted_at"),
+		c("terms version of 20 characters", func(u *User) { u.TermsAcceptedAt, u.TermsVersion = &t0, rep("x", 20) }),
+		c("terms version of 21 characters", func(u *User) { u.TermsAcceptedAt, u.TermsVersion = &t0, rep("x", 21) }, "terms_version"),
+		c("terms version with a control character", func(u *User) { u.TermsAcceptedAt, u.TermsVersion = &t0, "2026\n12" }, "terms_version"),
+
 		c("every failing field is reported", func(u *User) {
-			u.Name, u.Email, u.Phone, u.Status, u.FailedLogins = "", "x", "1", "?", -2
-		}, "name", "email", "phone", "status", "failed_logins"),
+			u.Name, u.Email, u.Phone, u.Status, u.PasswordHash = "", "x", "1", "?", ""
+		}, "name", "email", "phone", "status", "password_hash"),
 	})
 }
 
@@ -241,22 +245,17 @@ func TestTokenValidate(t *testing.T) {
 func baseSession() Session {
 	return Session{
 		Hash: hash32(), UserID: "u1", CreatedAt: t0, LastSeenAt: t0,
-		ExpiresAt: t0.Add(24 * time.Hour), UserAgent: "Mozilla/5.0",
+		ExpiresAt: t0.Add(24 * time.Hour),
 	}
 }
 
 func TestSessionValidate(t *testing.T) {
 	runChecks(t, baseSession, Session.Validate, []check[Session]{
 		c[Session]("valid session", nil),
-		c("session without a user agent", func(s *Session) { s.UserAgent = "" }),
 		c("missing user", func(s *Session) { s.UserID = "" }, "user_id"),
 		c("session hash of 31 bytes", func(s *Session) { s.Hash = hash32()[:31] }, "hash"),
 		c("session hash of 33 bytes", func(s *Session) { s.Hash = append(hash32(), 0) }, "hash"),
 		c("missing session hash", func(s *Session) { s.Hash = nil }, "hash"),
-		c("session user agent of 300 characters", func(s *Session) { s.UserAgent = rep("x", 300) }),
-		c("session user agent of 301 characters", func(s *Session) { s.UserAgent = rep("x", 301) }, "user_agent"),
-		c("session user agent of 300 runes", func(s *Session) { s.UserAgent = rep("ç", 300) }),
-		c("session user agent of 301 runes", func(s *Session) { s.UserAgent = rep("ç", 301) }, "user_agent"),
 		c("session expiring before it was created", func(s *Session) { s.ExpiresAt = t0.Add(-time.Second) }, "expires_at"),
 		c("session expiring when it was created", func(s *Session) { s.ExpiresAt = t0 }, "expires_at"),
 		c("session without an expiry", func(s *Session) { s.ExpiresAt = time.Time{} }, "expires_at"),

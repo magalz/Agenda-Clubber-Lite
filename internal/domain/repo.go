@@ -81,8 +81,8 @@ type Users interface {
 
 	// ChangePassword makes newHash the current hash and keeps the hash it
 	// replaces as the single previous one (the one before that is forgotten). It
-	// sets PasswordChangedAt and UpdatedAt (to now), sets FailedLogins to 0 and
-	// clears LockedUntil. It also resets PasswordRemindedAt. An empty newHash is
+	// sets PasswordChangedAt and UpdatedAt (to now) and resets
+	// PasswordRemindedAt. An empty newHash is
 	// a FieldErrors with the key "password_hash". A missing user is ErrNotFound.
 	ChangePassword(ctx context.Context, id, newHash string, now time.Time) error
 
@@ -121,18 +121,6 @@ type Users interface {
 	// if there is one: one or two entries. A missing user is ErrNotFound.
 	RecentPasswordHashes(ctx context.Context, id string) ([]string, error)
 
-	// RecordLoginFailure adds 1 to FailedLogins in one atomic step, so
-	// concurrent calls never lose a count. When the count reaches maxFailures
-	// the same step sets LockedUntil to now+lockFor, sets FailedLogins back to 0
-	// and the call returns locked=true; otherwise locked is false. Callers pass
-	// maxFailures >= 1 and lockFor > 0. A missing user is ErrNotFound.
-	RecordLoginFailure(ctx context.Context, id string, now time.Time, maxFailures int, lockFor time.Duration) (locked bool, err error)
-
-	// ResetLoginFailures sets FailedLogins to 0 and leaves LockedUntil alone:
-	// a lock ends when it expires or when the password changes. A missing user
-	// is ErrNotFound.
-	ResetLoginFailures(ctx context.Context, id string) error
-
 	// ListAdminEmails returns the email of every user with IsAdmin set and
 	// status active, in ascending order.
 	ListAdminEmails(ctx context.Context) ([]string, error)
@@ -170,6 +158,11 @@ type Tokens interface {
 	// the rule Consume uses), and returns how many it removed. The unused
 	// tokens that have not expired stay.
 	DeleteExpired(ctx context.Context, now time.Time) (int, error)
+
+	// DeleteForUser removes every token of the user, used or not, whatever its
+	// purpose, and returns how many it removed. A user without tokens, or an
+	// unknown user, is not an error: it removes none.
+	DeleteForUser(ctx context.Context, userID string) (int, error)
 }
 
 // Sessions stores logins, identified by the SHA-256 of the cookie value.
@@ -379,6 +372,10 @@ type AuditEntries interface {
 	// List returns the newest entries first (At descending, then ID descending),
 	// at most limit of them, with limit clamped to the range 1 to ListLimitMax.
 	List(ctx context.Context, limit int) ([]AuditEntry, error)
+
+	// DeleteBefore deletes the entries whose At is before cutoff and returns how
+	// many it deleted. An entry at cutoff exactly stays.
+	DeleteBefore(ctx context.Context, cutoff time.Time) (int, error)
 }
 
 // Outbox stores the emails waiting to be sent. A worker claims messages, sends
@@ -408,6 +405,13 @@ type Outbox interface {
 	// *retryAt; with nil retryAt it sets GaveUp and the message is never claimed
 	// again. An unknown ID is ErrNotFound.
 	MarkFailed(ctx context.Context, id string, lastError string, retryAt *time.Time) error
+
+	// DeleteFinishedBefore deletes the messages that are finished and older than
+	// cutoff, and returns how many it deleted. A message is finished when it was
+	// sent or given up. A sent message is as old as its SentAt; a message given up
+	// is as old as its CreatedAt (the documents keep no time of the last attempt).
+	// A message that is not finished is never deleted, whatever its age or lease.
+	DeleteFinishedBefore(ctx context.Context, cutoff time.Time) (int, error)
 }
 
 // Repos bundles the repositories of one store, or of one transaction.
@@ -446,9 +450,6 @@ type Store interface {
 	//     ErrConflict) may leave it unusable, as it does in MongoDB: fn returns
 	//     that error instead of carrying on.
 	WithTx(ctx context.Context, fn func(ctx context.Context, r Repos) error) error
-
-	// Ping returns nil when the database answers.
-	Ping(ctx context.Context) error
 
 	// Close releases the connections. The Store and its repositories must not
 	// be used after it. Closing a Store that is already closed returns nil.

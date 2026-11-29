@@ -325,6 +325,7 @@ func TestColetivoPageShowsTheMembersTheRequestsAndTheForms(t *testing.T) {
 			}
 			row := colRow(t, body, p.Name)
 			wantAll(t, p.Name+" reject form", row, `class="reason-form"`, `name="reason"`, "<summary>")
+			wantReasonHints(t, p.Name+" row", row)
 			if hasAction(p, "/membro/promover") || hasAction(p, "/membro/rebaixar") {
 				t.Errorf("%s: a request has a member action", p.Name)
 			}

@@ -149,7 +149,6 @@ func newSession(userID, tag string, mutate ...func(*domain.Session)) domain.Sess
 		CreatedAt:  base,
 		LastSeenAt: base,
 		ExpiresAt:  at(24 * time.Hour),
-		UserAgent:  "Mozilla/5.0 (contract suite)",
 	}
 	for _, f := range mutate {
 		f(&s)
@@ -415,9 +414,9 @@ func msPtr(t *time.Time) *time.Time {
 func normUser(u domain.User) domain.User {
 	u.PasswordChangedAt = ms(u.PasswordChangedAt)
 	u.PasswordRemindedAt = msPtr(u.PasswordRemindedAt)
-	u.LockedUntil = msPtr(u.LockedUntil)
 	u.EmailVerifiedAt = msPtr(u.EmailVerifiedAt)
 	u.ApprovedAt = msPtr(u.ApprovedAt)
+	u.TermsAcceptedAt = msPtr(u.TermsAcceptedAt)
 	u.CreatedAt = ms(u.CreatedAt)
 	u.UpdatedAt = ms(u.UpdatedAt)
 	return u

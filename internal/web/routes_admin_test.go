@@ -91,7 +91,7 @@ func newAdmWorld(t *testing.T) admWorld {
 		u.Name, u.Phone, u.PhoneIsWhatsApp = "Paula Pendente", "81987654321", true
 		u.Status, u.CreatedAt = domain.UserStatusPendingApproval, admSignedUp
 	})
-	caio := insertWebUser(t, store, "caio@example.com", func(u *domain.User) { u.Name, u.Phone = "Caio Ativo", "81911112222" })
+	caio := insertWebUser(t, store, "caio@example.com", func(u *domain.User) { u.Name, u.Phone = "Caio Ativo", "8133334444" })
 
 	approved := func(name string) domain.Collective {
 		c := colCollective(t, store, name, domain.CollectiveKindColetivo, domain.CollectiveStatusApproved, colCreatedBy(maria.ID), func(c *domain.Collective) {
@@ -281,12 +281,15 @@ func TestAdminQueueShowsEveryPersonOnce(t *testing.T) {
 	inOrder(t, body, "Paula Pendente", "Caio Ativo") // the oldest request first
 
 	paula := admCard(t, body, "Paula Pendente")
-	wantAll(t, "Paula's card", paula, "paula@example.com", "81987654321", "(WhatsApp)", admStatusPending, admSignedUpShown)
+	wantAll(t, "Paula's card", paula, "paula@example.com", "(81) 98765-4321", "(WhatsApp)", admStatusPending, admSignedUpShown)
 	if strings.Contains(paula, admStatusActive) {
 		t.Error("Paula's account awaits approval, and her card says it is active")
 	}
 	caio := admCard(t, body, "Caio Ativo")
-	wantAll(t, "Caio's card", caio, "caio@example.com", "81911112222", admStatusActive, "12/11/2026")
+	wantAll(t, "Caio's card", caio, "caio@example.com", "(81) 3333-4444", admStatusActive, "12/11/2026")
+	if strings.Contains(paula, "81987654321") || strings.Contains(caio, "8133334444") {
+		t.Errorf("a card shows the bare digits of a phone:\n%s\n%s", paula, caio)
+	}
 	if strings.Contains(caio, "(WhatsApp)") || strings.Contains(caio, admStatusPending) {
 		t.Errorf("Caio's phone is not a WhatsApp and his account is active:\n%s", caio)
 	}
@@ -334,6 +337,7 @@ func TestAdminActionsFollowTheAccountStatus(t *testing.T) {
 	wantAll(t, "Paula's forms", admForm(paula, "/admin/conta/aprovar"), admHidden("user_id", w.paula.ID))
 	reject := admForm(paula, "/admin/conta/recusar")
 	wantAll(t, "the reject account form", reject, admHidden("user_id", w.paula.ID), `<details class="reason-form">`, `name="reason"`, `maxlength="500"`)
+	wantReasonHints(t, "Paula's card", paula)
 	wantAll(t, "the reject collective form", admForm(colRow(t, paula, "coletivo novo: Alfa Nova"), "/admin/coletivo/recusar"),
 		admHidden("collective_id", w.paulaNew.ID), `name="reason"`)
 	wantAll(t, "the reject join form", admForm(colRow(t, paula, "Beta Casa · Membro"), "/admin/pedido/recusar"),

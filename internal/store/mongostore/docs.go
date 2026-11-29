@@ -73,14 +73,13 @@ type userDoc struct {
 	PasswordHistory    []string       `bson:"password_history,omitempty"` // at most the previous hash
 	PasswordChangedAt  time.Time      `bson:"password_changed_at"`
 	PasswordRemindedAt *time.Time     `bson:"password_reminded_at,omitempty"`
+	TermsAcceptedAt    *time.Time     `bson:"terms_accepted_at,omitempty"`
+	TermsVersion       string         `bson:"terms_version,omitempty"`
 	Status             string         `bson:"status"`
 	IsAdmin            bool           `bson:"is_admin"`
-	FailedLogins       int            `bson:"failed_logins"`
-	LockedUntil        *time.Time     `bson:"locked_until,omitempty"`
 	EmailVerifiedAt    *time.Time     `bson:"email_verified_at,omitempty"`
 	ApprovedAt         *time.Time     `bson:"approved_at,omitempty"`
 	ApprovedBy         *bson.ObjectID `bson:"approved_by,omitempty"`
-	Rev                int64          `bson:"rev,omitempty"`
 	CreatedAt          time.Time      `bson:"created_at"`
 	UpdatedAt          time.Time      `bson:"updated_at"`
 }
@@ -96,10 +95,10 @@ func userToDoc(u domain.User, oid bson.ObjectID, approvedBy *bson.ObjectID) user
 		PasswordHash:       u.PasswordHash,
 		PasswordChangedAt:  u.PasswordChangedAt,
 		PasswordRemindedAt: u.PasswordRemindedAt,
+		TermsAcceptedAt:    u.TermsAcceptedAt,
+		TermsVersion:       u.TermsVersion,
 		Status:             string(u.Status),
 		IsAdmin:            u.IsAdmin,
-		FailedLogins:       u.FailedLogins,
-		LockedUntil:        u.LockedUntil,
 		EmailVerifiedAt:    u.EmailVerifiedAt,
 		ApprovedAt:         u.ApprovedAt,
 		ApprovedBy:         approvedBy,
@@ -118,10 +117,10 @@ func (d userDoc) user() domain.User {
 		PasswordHash:       d.PasswordHash,
 		PasswordChangedAt:  d.PasswordChangedAt,
 		PasswordRemindedAt: d.PasswordRemindedAt,
+		TermsAcceptedAt:    d.TermsAcceptedAt,
+		TermsVersion:       d.TermsVersion,
 		Status:             domain.UserStatus(d.Status),
 		IsAdmin:            d.IsAdmin,
-		FailedLogins:       d.FailedLogins,
-		LockedUntil:        d.LockedUntil,
 		EmailVerifiedAt:    d.EmailVerifiedAt,
 		ApprovedAt:         d.ApprovedAt,
 		ApprovedBy:         hexOrEmpty(d.ApprovedBy),
@@ -178,7 +177,6 @@ type sessionDoc struct {
 	CreatedAt  time.Time     `bson:"created_at"`
 	LastSeenAt time.Time     `bson:"last_seen_at"`
 	ExpiresAt  time.Time     `bson:"expires_at"`
-	UserAgent  string        `bson:"user_agent"`
 }
 
 func sessionToDoc(s domain.Session, userID bson.ObjectID) sessionDoc {
@@ -188,7 +186,6 @@ func sessionToDoc(s domain.Session, userID bson.ObjectID) sessionDoc {
 		CreatedAt:  s.CreatedAt,
 		LastSeenAt: s.LastSeenAt,
 		ExpiresAt:  s.ExpiresAt,
-		UserAgent:  s.UserAgent,
 	}
 }
 
@@ -199,7 +196,6 @@ func (d sessionDoc) session() domain.Session {
 		CreatedAt:  d.CreatedAt,
 		LastSeenAt: d.LastSeenAt,
 		ExpiresAt:  d.ExpiresAt,
-		UserAgent:  d.UserAgent,
 	}
 }
 
@@ -207,9 +203,9 @@ func (d sessionDoc) session() domain.Session {
 
 // collectiveDoc leaves a false flag out on Create; Update writes both flags as
 // they are, so a cleared flag is stored as false. Absent and false both read as
-// false: never query these fields with $exists. Rev is never seen by the domain:
-// Update bumps it so that two transactions that both write the collective
-// conflict. Create leaves it out.
+// false: never query these fields with $exists. The documents also carry a rev
+// field, bumped with $inc (Update, mustExist) and never read through this struct;
+// the schema validator lists it.
 type collectiveDoc struct {
 	ID            bson.ObjectID  `bson:"_id"`
 	Name          string         `bson:"name"`
@@ -221,7 +217,6 @@ type collectiveDoc struct {
 	ApprovedAt    *time.Time     `bson:"approved_at,omitempty"`
 	EventsBlocked bool           `bson:"events_blocked,omitempty"`
 	Locked        bool           `bson:"locked,omitempty"`
-	Rev           int64          `bson:"rev,omitempty"`
 	CreatedAt     time.Time      `bson:"created_at"`
 	UpdatedAt     time.Time      `bson:"updated_at"`
 }

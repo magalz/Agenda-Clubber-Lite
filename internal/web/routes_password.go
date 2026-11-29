@@ -20,8 +20,9 @@ const (
 // changeMsgDone is the status of the done page.
 const changeMsgDone = "senha alterada. as outras sessões foram encerradas."
 
-// changeMsgLocked is the alert shown when the account is locked by wrong current passwords.
-const changeMsgLocked = "muitas tentativas de senha incorreta. a conta está bloqueada por 15 minutos."
+// changeMsgLocked is the alert shown when the client is blocked by wrong passwords.
+// The block lasts until 15 minutes after the first wrong password, hence "até".
+const changeMsgLocked = "muitas tentativas de senha incorreta desta conexão. espere até 15 minutos."
 
 // The verdicts of the history item, the State of the password-history partial.
 const (
@@ -101,15 +102,20 @@ func (a *App) changeSubmit(c *gin.Context) {
 		a.page(c, http.StatusTooManyRequests, "app/senha-trocar", a.changeFormData(c, u, msgTooMany))
 		return
 	}
+	if a.passwordBlocked(c) {
+		a.page(c, http.StatusTooManyRequests, "app/senha-trocar", a.changeFormData(c, u, changeMsgLocked))
+		return
+	}
 	err = accounts.ChangePassword(c.Request.Context(), a.Store, u.ID, a.sessionToken(c),
 		form.Get("current_password"), form.Get("password"), form.Get("password_confirm"), a.Now())
+	if errors.Is(err, accounts.ErrWrongCurrentPassword) {
+		a.chargePasswordFailure(c)
+	}
 	var fieldErrs domain.FieldErrors
 	switch {
 	case err == nil:
 		a.page(c, http.StatusOK, "app/senha-trocar", PageData{Title: "Trocar senha", Nav: "perfil", User: a.changePageUser(c),
 			Data: changeView{State: changeStateDone, Message: changeMsgDone}})
-	case errors.Is(err, accounts.ErrLoginLocked):
-		a.page(c, http.StatusTooManyRequests, "app/senha-trocar", a.changeFormData(c, u, changeMsgLocked))
 	case errors.As(err, &fieldErrs):
 		a.formPage(c, "app/senha-trocar", a.changeFormData(c, u, ""), fieldErrs)
 	default:
@@ -134,15 +140,19 @@ func (a *App) changeCheck(c *gin.Context) {
 		c.String(http.StatusBadRequest, "requisição inválida")
 		return
 	}
-	historyOKFlag, err := accounts.CheckPasswordHistory(c.Request.Context(), a.Store, u.ID, form.Get("current_password"), form.Get("password"), a.Now())
-	if err != nil {
-		a.Log.Error("check password history", "err", err)
-		c.String(http.StatusInternalServerError, "erro interno")
-		return
-	}
+	// The check never charges and never blocks; a blocked client only gets
+	// "pending", without any password work.
 	state := historyPending
-	if historyOKFlag {
-		state = historyOK
+	if !a.passwordBlocked(c) {
+		historyOKFlag, err := accounts.CheckPasswordHistory(c.Request.Context(), a.Store, u.ID, form.Get("current_password"), form.Get("password"))
+		if err != nil {
+			a.Log.Error("check password history", "err", err)
+			c.String(http.StatusInternalServerError, "erro interno")
+			return
+		}
+		if historyOKFlag {
+			state = historyOK
+		}
 	}
 	a.Render.Partial(c, http.StatusOK, "password-history", map[string]any{
 		"State": state,

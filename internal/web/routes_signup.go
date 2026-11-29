@@ -46,6 +46,20 @@ func passwordChecklist(withHistory bool) []passwordRule {
 	return list
 }
 
+// resetChecklist is the checklist of the reset page: passwordChecklist(false)
+// without the e-mail rule, which the page cannot tick (it has no e-mail field),
+// and without the history rule, which it has no endpoint to check. The server
+// checks both on the post and the page says so in a hint.
+func resetChecklist() []passwordRule {
+	var list []passwordRule
+	for _, r := range passwordChecklist(false) {
+		if r.Rule != string(auth.RuleNotEmail) {
+			list = append(list, r)
+		}
+	}
+	return list
+}
+
 // signupRoutes registers the signup pages and the collective suggestions (/cadastro, /cadastro/enviado, /coletivos/sugestoes).
 // public needs no session; authed requires one (see Router).
 func (a *App) signupRoutes(public, authed *gin.RouterGroup) {
@@ -74,7 +88,7 @@ func emailHash(email string) string {
 }
 
 func (a *App) emailForm(c *gin.Context, ipLim, emailLim *auth.Limiter, prefix string, now time.Time) (url.Values, bool, error) {
-	allowed := ipLim.Allow(prefix+":"+c.ClientIP(), now)
+	allowed := ipLim.Allow(prefix+":"+clientKey(c), now)
 	form, err := a.parseForm(c)
 	if err != nil {
 		return nil, false, err
@@ -87,12 +101,13 @@ func (a *App) emailForm(c *gin.Context, ipLim, emailLim *auth.Limiter, prefix st
 	return form, allowed, nil
 }
 
-// signupKept is the form without its passwords: a password is never written
-// back into a page.
+// signupKept is the form without its passwords and the terms box: a password is
+// never written back into a page, and the acceptance is asked for again.
 func signupKept(form url.Values) url.Values {
 	kept := maps.Clone(form)
 	delete(kept, "password")
 	delete(kept, "password_confirm")
+	delete(kept, "aceite")
 	return kept
 }
 
@@ -106,7 +121,7 @@ func (a *App) signupSent(c *gin.Context) {
 
 func (a *App) signupSubmit(c *gin.Context) {
 	now := a.Now()
-	allowed := a.Limits.Signup.Allow("signup:"+c.ClientIP(), now)
+	allowed := a.Limits.Signup.Allow("signup:"+clientKey(c), now)
 	form, err := a.parseForm(c)
 	if err != nil {
 		c.String(http.StatusBadRequest, "requisição inválida")
@@ -129,6 +144,7 @@ func (a *App) signupSubmit(c *gin.Context) {
 		CollectiveID:    form.Get("collective_id"),
 		CollectiveName:  form.Get("collective_name"),
 		Role:            domain.Role(form.Get("role")),
+		AcceptTerms:     form.Get("aceite") == "1",
 	}
 	var fieldErrs domain.FieldErrors
 	if err := accounts.ValidateSignup(in); err != nil {
@@ -140,7 +156,7 @@ func (a *App) signupSubmit(c *gin.Context) {
 		c.String(http.StatusInternalServerError, "erro interno")
 		return
 	}
-	if !a.Limits.SignupEmail.Allow("signup-email:"+emailHash(in.Email), now) {
+	if !a.Limits.SignupEmail.Allow("signup-email:"+emailHash(in.Email), now) || !a.chargeAnonymousMail("signup", now) {
 		a.page(c, http.StatusTooManyRequests, "auth/cadastro", signupData(kept, msgTooMany))
 		return
 	}
@@ -159,7 +175,7 @@ func (a *App) signupSubmit(c *gin.Context) {
 // for the signup page's autocomplete. The query is never logged. It answers
 // with the empty partial for a query too short or too long to be a name.
 func (a *App) signupSuggest(c *gin.Context) {
-	if !a.Limits.Suggestions.Allow("suggestions:"+c.ClientIP(), a.Now()) {
+	if !a.Limits.Suggestions.Allow("suggestions:"+clientKey(c), a.Now()) {
 		c.Status(http.StatusTooManyRequests)
 		c.Writer.WriteHeaderNow()
 		return

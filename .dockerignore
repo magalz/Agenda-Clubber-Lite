@@ -9,10 +9,7 @@
 .env
 .env.*
 login-smtp
-data
 .memdb
-**/*.db
-**/*.db-*
 
 # Docs, deploy files and everything else the build does not read
 docs

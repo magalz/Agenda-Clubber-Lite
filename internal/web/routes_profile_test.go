@@ -64,6 +64,7 @@ func newProfileEnv(t *testing.T) profileEnv {
 		u.Name = profileName
 		u.Phone = profileDigits
 		u.PhoneIsWhatsApp = true
+		u.PasswordHash = loginWebHash()
 	})
 	return profileEnv{app: app, store: store, r: app.Router(), logs: logs, user: u, cookie: loginAs(t, app, u)}
 }
@@ -90,8 +91,14 @@ func (e profileEnv) save(form url.Values, mods ...func(*http.Request)) *httptest
 	return post(e.r, profilePath, form.Encode(), append([]func(*http.Request){withCookie(e.cookie)}, mods...)...)
 }
 
+// askEmail posts the new-address form with the account's right current password.
 func (e profileEnv) askEmail(email string, mods ...func(*http.Request)) *httptest.ResponseRecorder {
-	return post(e.r, profileEmailPath, url.Values{"email": {email}}.Encode(), append([]func(*http.Request){withCookie(e.cookie)}, mods...)...)
+	return e.askEmailWith(email, loginTestPassword, mods...)
+}
+
+func (e profileEnv) askEmailWith(email, password string, mods ...func(*http.Request)) *httptest.ResponseRecorder {
+	body := url.Values{"email": {email}, "current_password": {password}}.Encode()
+	return post(e.r, profileEmailPath, body, append([]func(*http.Request){withCookie(e.cookie)}, mods...)...)
 }
 
 // showLink opens the mailed link: a GET that only shows the button and must
@@ -161,7 +168,7 @@ func TestProfilePageShowsTheSignedInPerson(t *testing.T) {
 	body := confirmAssertPage(t, e.show(), http.StatusOK, "Editar Perfil",
 		`<form method="post" action="/perfil"`,
 		`name="name" value="`+profileName+`"`,
-		`name="phone" value="`+profileDigits+`"`,
+		`name="phone" value="`+profilePhone+`"`,
 		`name="phone_is_whatsapp" value="1" checked`,
 		`id="email-atual" value="`+profileEmail+`" readonly`,
 		`<form method="post" action="/perfil/email"`,
@@ -170,6 +177,27 @@ func TestProfilePageShowsTheSignedInPerson(t *testing.T) {
 		`~/ `, `$ `)
 	if !strings.Contains(body, `href="/perfil"`) || !strings.Contains(body, `aria-current="page"`) {
 		t.Error("the profile page does not mark Editar Perfil as the current nav item")
+	}
+}
+
+func TestProfilePageFormatsTheStoredPhone(t *testing.T) {
+	for _, tc := range []struct{ name, stored, want string }{
+		{"11 digits", "85999990105", "(85) 99999-0105"},
+		{"10 digits", "8533330105", "(85) 3333-0105"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newProfileEnv(t)
+			if err := e.store.Repos().Users.UpdateProfile(context.Background(), e.user.ID, profileName, tc.stored, true, webTestNow); err != nil {
+				t.Fatalf("UpdateProfile: %v", err)
+			}
+			confirmAssertPage(t, e.show(), http.StatusOK, "Editar Perfil", `name="phone" value="`+tc.want+`"`)
+
+			// Posting the formatted value back keeps the same digits.
+			profileWantRedirect(t, e.save(saveForm(profileName, tc.want, true)), profilePath+"?msg="+msgPerfilSaved)
+			if got := e.storedUser(t).Phone; got != tc.stored {
+				t.Errorf("stored phone = %q, want %q", got, tc.stored)
+			}
+		})
 	}
 }
 
@@ -316,9 +344,71 @@ func TestProfileEmailChangeEnqueuesAndRedirects(t *testing.T) {
 	}
 }
 
+func TestProfilePageAsksForTheCurrentPasswordToChangeTheEmail(t *testing.T) {
+	e := newProfileEnv(t)
+	body := confirmAssertPage(t, e.show(), http.StatusOK, "Editar Perfil",
+		`name="current_password"`, `autocomplete="current-password"`, `type="password"`, `for="current_password"`)
+	if strings.Contains(body, "$ senha") {
+		t.Error("the label carries a literal $ prompt")
+	}
+	if strings.Count(body, `name="current_password"`) != 1 {
+		t.Error("the password field is not only in the email form")
+	}
+}
+
+func TestProfileEmailChangeRefusesAWrongCurrentPassword(t *testing.T) {
+	e := newProfileEnv(t)
+	for name, password := range map[string]string{"wrong": loginTestWrong, "empty": ""} {
+		t.Run(name, func(t *testing.T) {
+			body := confirmAssertPage(t, e.askEmailWith(profileNewEmail, password), http.StatusUnprocessableEntity, "Editar Perfil",
+				`id="erro-current_password">`, `name="email" value="`+profileNewEmail+`"`, profileName)
+			if strings.Contains(body, profileMsgPending) {
+				t.Error("a refused post claims a link was sent")
+			}
+			for _, secret := range []string{loginTestPassword, loginTestWrong} {
+				if strings.Contains(body, secret) {
+					t.Errorf("the page writes a password back: %q", secret)
+				}
+			}
+			if msgs := profileOutbox(t, e.store); len(msgs) != 0 {
+				t.Errorf("%d queued emails after a refused post, want none", len(msgs))
+			}
+		})
+	}
+}
+
+func TestProfileEmailChangeBlocksAClientAfterFiveWrongPasswords(t *testing.T) {
+	e := newProfileEnv(t)
+	e.app.Limits.ProfileEmail = auth.NewLimiter(100, time.Hour)
+	e.app.Limits.ProfileEmailEmail = auth.NewLimiter(100, time.Hour)
+	for i := 1; i <= 5; i++ {
+		if rec := e.askEmailWith(profileNewEmail, loginTestWrong); rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("wrong password %d: status = %d, want 422", i, rec.Code)
+		}
+	}
+	// The sixth post is refused before the password is checked, even with the right one.
+	body := confirmAssertPage(t, e.askEmail(profileNewEmail), http.StatusTooManyRequests, "Editar Perfil",
+		changeMsgLocked, `role="alert"`, `name="email" value="`+profileNewEmail+`"`, profileName)
+	if strings.Contains(body, profileMsgPending) {
+		t.Error("a blocked post claims a link was sent")
+	}
+	if msgs := profileOutbox(t, e.store); len(msgs) != 0 {
+		t.Errorf("%d queued emails from a blocked client, want none", len(msgs))
+	}
+}
+
+func TestProfileEmailChangeAnswersAFreeAndAnOccupiedAddressAlike(t *testing.T) {
+	e := newProfileEnv(t)
+	insertWebUser(t, e.store, "ocupado@example.com")
+	free := e.askEmail(profileNewEmail)
+	taken := e.askEmail("ocupado@example.com")
+	profileWantRedirect(t, free, profilePath+"?msg="+msgEmailPending)
+	profileWantRedirect(t, taken, profilePath+"?msg="+msgEmailPending)
+}
+
 func TestProfileEmailChangeLimitsTheForm(t *testing.T) {
 	e := newProfileEnv(t)
-	e.app.Limits.EmailAction = auth.NewLimiter(1, time.Hour)
+	e.app.Limits.ProfileEmail = auth.NewLimiter(1, time.Hour)
 
 	profileWantRedirect(t, e.askEmail(profileNewEmail), profilePath+"?msg="+msgEmailPending)
 	body := confirmAssertPage(t, e.askEmail("outra@example.com"), http.StatusTooManyRequests, "Editar Perfil",
@@ -333,7 +423,7 @@ func TestProfileEmailChangeLimitsTheForm(t *testing.T) {
 
 func TestProfileEmailChangeLimitsPerEmail(t *testing.T) {
 	e := newProfileEnv(t)
-	e.app.Limits.EmailActionEmail = auth.NewLimiter(1, time.Hour)
+	e.app.Limits.ProfileEmailEmail = auth.NewLimiter(1, time.Hour)
 
 	profileWantRedirect(t, e.askEmail(profileNewEmail, header("CF-Connecting-IP", "198.51.100.1")), profilePath+"?msg="+msgEmailPending)
 	confirmAssertPage(t, e.askEmail(profileNewEmail, header("CF-Connecting-IP", "198.51.100.2")), http.StatusTooManyRequests, "Editar Perfil",
@@ -466,7 +556,7 @@ func TestProfileConfirmPostRateLimitPerIP(t *testing.T) {
 		t.Errorf("another client address: status = %d, want 303", rec.Code)
 	}
 
-	// Same limiter and key as /confirmar, but not a login's budget.
+	// Same limiter and key as /confirmar, but not the login limiter.
 	spentLogin := signupApp(t, stubStore{})
 	for i := 0; i < 10; i++ {
 		spentLogin.Limits.Login.Allow("login:198.51.100.96", webTestNow)
@@ -476,7 +566,7 @@ func TestProfileConfirmPostRateLimitPerIP(t *testing.T) {
 	}
 	spentConfirm := signupApp(t, stubStore{})
 	for i := 0; i < 10; i++ {
-		spentConfirm.Limits.Login.Allow("confirm:198.51.100.97", webTestNow)
+		spentConfirm.Limits.Confirm.Allow("confirm:198.51.100.97", webTestNow)
 	}
 	confirmAssertPage(t, confirmPost(spentConfirm.Router(), profileConfirmURL, url.Values{"token": {"x"}}, "198.51.100.97"),
 		http.StatusTooManyRequests, "Confirmar novo e-mail", msgTooMany, `role="alert"`, `name="token" value="x"`)

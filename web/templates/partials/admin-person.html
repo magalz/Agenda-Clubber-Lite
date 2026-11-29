@@ -35,7 +35,8 @@
         <details class="reason-form">
           <summary>[✕] recusar cadastro</summary>
           <label class="label" for="{{.ReasonID}}">motivo (opcional)</label>
-          <textarea class="textarea" id="{{.ReasonID}}" name="reason" maxlength="500"></textarea>
+          <textarea class="textarea" id="{{.ReasonID}}" name="reason" maxlength="500" aria-describedby="{{.ReasonID}}-dica"></textarea>
+          {{template "reason-hint" .ReasonID}}
           <button class="btn btn--sm" type="submit">[✕] RECUSAR CADASTRO<span class="sr-only"> de {{.Name}}</span></button>
         </details>
       </form>{{end}}
@@ -61,7 +62,8 @@
             <details class="reason-form">
               <summary>[✕] recusar com um motivo</summary>
               <label class="label" for="{{.ReasonID}}">motivo (opcional)</label>
-              <textarea class="textarea" id="{{.ReasonID}}" name="reason" maxlength="500"></textarea>
+              <textarea class="textarea" id="{{.ReasonID}}" name="reason" maxlength="500" aria-describedby="{{.ReasonID}}-dica"></textarea>
+              {{template "reason-hint" .ReasonID}}
               <button class="btn btn--sm" type="submit">[✕] RECUSAR<span class="sr-only"> {{.Title}}</span></button>
             </details>
           </form>

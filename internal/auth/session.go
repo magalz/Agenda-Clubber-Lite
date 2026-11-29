@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/magalz/agenda-clubber-lite/internal/domain"
 )
@@ -31,7 +29,7 @@ var ErrNoSession = errors.New("auth: no valid session")
 // StartSession stores a new session for the user and returns its cookie value
 // (only the SHA-256 of it is stored) and the session as stored. An unknown user
 // is domain.ErrNotFound, wrapped.
-func StartSession(ctx context.Context, sessions domain.Sessions, userID, userAgent string, now time.Time) (raw string, s domain.Session, err error) {
+func StartSession(ctx context.Context, sessions domain.Sessions, userID string, now time.Time) (raw string, s domain.Session, err error) {
 	raw, hash, err := NewToken()
 	if err != nil {
 		return "", domain.Session{}, err
@@ -43,7 +41,6 @@ func StartSession(ctx context.Context, sessions domain.Sessions, userID, userAge
 		CreatedAt:  created,
 		LastSeenAt: created,
 		ExpiresAt:  created.Add(SessionIdleTimeout),
-		UserAgent:  cleanUserAgent(userAgent),
 	}
 	if err := sessions.Create(ctx, s); err != nil {
 		return "", domain.Session{}, fmt.Errorf("auth: create session: %w", err)
@@ -124,17 +121,3 @@ func RevokeOtherSessions(ctx context.Context, sessions domain.Sessions, userID, 
 
 // msUTC returns t in UTC at millisecond precision, the form the store keeps.
 func msUTC(t time.Time) time.Time { return t.UTC().Truncate(time.Millisecond) }
-
-// cleanUserAgent returns ua as valid UTF-8 (each run of invalid bytes becomes
-// one U+FFFD) cut to domain.UserAgentMax runes, never inside a rune.
-func cleanUserAgent(ua string) string {
-	ua = strings.ToValidUTF8(ua, string(utf8.RuneError))
-	runes := 0
-	for i := range ua {
-		if runes == domain.UserAgentMax {
-			return ua[:i]
-		}
-		runes++
-	}
-	return ua
-}

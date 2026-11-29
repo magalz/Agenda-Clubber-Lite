@@ -9,7 +9,7 @@ Funcionalidade: Ciclo de Vida de Contas e Política de Autenticação
     Então o sistema redireciona para "/cadastro/enviado" e enfileira o e-mail "verify_email" na Outbox com saudação fixa "Olá!" sem o nome submetido
     E ao abrir "GET /confirmar?token=<token>" o token não é consumido
     Quando o visitante confirma o e-mail em "POST /confirmar"
-    Então a conta passa para "pending_approval" e o Admin recebe notificação "admin_new_signup"
+    Então a conta passa para "pending_approval" e o Admin recebe a notificação "admin_new_signup" com o assunto "Novo cadastro para analisar", sem o nome, o e-mail, o telefone nem o coletivo da pessoa
     Quando o Admin aprova tudo em "POST /admin/pessoa/aprovar-tudo"
     Então a conta e o coletivo ficam aprovados e o usuário consegue autenticar em "POST /entrar" e acessar "GET /" com status 200
 
@@ -124,12 +124,13 @@ Funcionalidade: Ciclo de Vida de Contas e Política de Autenticação
     Então a sessão expira, é removida do banco e o cookie é limpo
 
   @BDD-01-14 @BDR-001 @BDR-002 @UAT-S4-05 @UAT-S4-06 @coberto @seguranca
-  Cenário: Bloqueio compartilhado de 5 tentativas por 15 minutos entre login, troca e verificação de senha
-    Dado que uma conta ativa está autenticada sem falhas acumuladas
-    Quando ocorrem 5 falhas combinadas de senha atual incorreta entre "POST /senha/trocar", "POST /senha/verificar" e "POST /entrar"
-    Então a conta é bloqueada por 15 minutos em "LockedUntil"
-    E tentativas durante o bloqueio retornam 429 em "/senha/trocar", "pending" sem Argon2 em "/senha/verificar" e 401 com mensagem genérica em "/entrar"
-    Mas erros de campo ou senha atual vazia nunca incrementam o contador de falhas
+  Cenário: Bloqueio por conexão após 5 senhas incorretas em 15 minutos, sem bloquear a conta
+    Dado que uma conexão (IPv4 ou prefixo /64 do IPv6) ainda não errou nenhuma senha
+    Quando ocorrem 5 senhas incorretas dessa conexão em "POST /entrar", "POST /senha/trocar" e "POST /perfil/email", em qualquer conta
+    Então a conexão é bloqueada por 15 minutos contados da primeira falha, e a conta nunca é bloqueada
+    E durante o bloqueio "/entrar" responde 401 com a mensagem genérica sem Argon2, mesmo com a senha correta, "/senha/trocar" e "/perfil/email" respondem 429 antes do Argon2 e "/senha/verificar" responde "pending" sem consultar a conta
+    E outra conexão entra normalmente na mesma conta, e um login bem-sucedido não zera a contagem
+    Mas "POST /senha/verificar", erros de campo e senha atual vazia nunca contam como senha incorreta
 
   @BDD-01-15 @BDR-002 @UAT-S4-03 @UAT-S4-04 @coberto @esperado @seguranca
   Cenário: Senha expirada após 90 dias restringe acesso até troca respeitando histórico das 2 últimas senhas
@@ -165,3 +166,30 @@ Funcionalidade: Ciclo de Vida de Contas e Política de Autenticação
     Quando cola "+55 85 98888-7777" no telefone, digita uma senha forte e busca "Alf" no seletor de coletivo
     Então "phoneMask" formata "(85) 98888-7777", "passwordFields" marca todos os 7 critérios com ".is-ok" e texto ".sr-only"
     E "collectivePicker" exibe sugestões via "/coletivos/sugestoes" permitindo escolher coletivo existente ou travar papel em Administrador para nome inédito
+
+  @BDD-01-19 @BDR-002 @coberto @esperado @seguranca
+  Cenário: Cadastro recusado sem o aceite dos Termos de Uso e do Aviso de Privacidade, e aceite registrado quando marcado
+    Dado que um visitante preenche o cadastro em "/cadastro" com dados válidos sem marcar a caixa "aceite"
+    Quando o visitante envia "POST /cadastro"
+    Então o servidor responde 422 com o erro "marque a caixa para aceitar os Termos de Uso e o Aviso de Privacidade" no campo "aceite", a caixa volta desmarcada e nada é gravado
+    E o orçamento por e-mail e o orçamento de e-mails anônimos não são debitados
+    Quando o visitante marca a caixa e envia "POST /cadastro" com dados válidos
+    Então a conta nasce com "TermsAcceptedAt" igual ao momento do cadastro e "TermsVersion" "2026-12-01"
+    E um e-mail já cadastrado recebe a mesma resposta e não tem o aceite alterado
+
+  @BDD-01-20 @BDR-002 @BDR-007 @UAT-S1-10 @browser @acessibilidade
+  Cenário: Caixa de aceite do cadastro só habilita ao rolar o texto jurídico até o fim
+    Dado que um visitante acessa "GET /cadastro" em navegador com JavaScript habilitado
+    Quando a página abre
+    Então a caixa "aceite" começa desabilitada com a dica "#aceite-hint" visível e o texto jurídico rola dentro da página
+    Quando o visitante rola o texto até a metade
+    Então a caixa continua desabilitada
+    Quando o visitante rola o texto até o fim
+    Então "termsAccept" habilita a caixa e esconde a dica, e a caixa continua habilitada mesmo com o texto de volta ao topo
+    E o visitante marca a caixa, envia o cadastro e a conta é criada
+
+  @BDD-01-21 @BDR-002 @UAT-S4-02 @browser @acessibilidade
+  Cenário: Checklist da página de redefinição de senha marca todos os itens ao digitar uma senha válida
+    Dado que um visitante abre "GET /senha/redefinir" com um token em navegador com JavaScript habilitado
+    Quando digita a mesma senha válida em "password" e em "password_confirm"
+    Então "passwordFields" marca com ".is-ok" todos os itens vivos do checklist, sem deixar nenhum pendente

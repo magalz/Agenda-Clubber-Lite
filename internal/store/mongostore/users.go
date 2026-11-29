@@ -120,7 +120,7 @@ func (r users) MarkEmailVerified(ctx context.Context, id string, now time.Time) 
 // ChangePassword is one update with an aggregation pipeline, so the hash that
 // leaves is the one that was current when the update ran. The new hash is quoted
 // with $literal: a string that starts with $ is a field path in a pipeline. The
-// same update clears the lock and the password-reminder marker.
+// same update clears the password-reminder marker.
 func (r users) ChangePassword(ctx context.Context, id, newHash string, now time.Time) error {
 	if newHash == "" {
 		return domain.FieldErrors{"password_hash": domain.MsgRequired}
@@ -131,9 +131,8 @@ func (r users) ChangePassword(ctx context.Context, id, newHash string, now time.
 			"password_hash":       bson.M{"$literal": newHash},
 			"password_changed_at": now,
 			"updated_at":          now,
-			"failed_logins":       0,
 		}}},
-		{{Key: "$unset", Value: bson.A{"locked_until", "password_reminded_at"}}},
+		{{Key: "$unset", Value: bson.A{"password_reminded_at"}}},
 	})
 }
 
@@ -152,52 +151,6 @@ func (r users) RecentPasswordHashes(ctx context.Context, id string) ([]string, e
 		return nil, wrap("read password hashes", err)
 	}
 	return append([]string{d.PasswordHash}, d.PasswordHistory...), nil
-}
-
-// RecordLoginFailure is one atomic update: the count, the lock and the reset of
-// the count happen in a single pipeline, so concurrent failures never lose one.
-// A lock leaves the count at 0, and an unlocked failure leaves it at 1 or more,
-// which is how the caller learns which of the two happened.
-func (r users) RecordLoginFailure(ctx context.Context, id string, now time.Time, maxFailures int, lockFor time.Duration) (bool, error) {
-	oid, err := parseID(id)
-	if err != nil {
-		return false, err
-	}
-	pipeline := mongo.Pipeline{
-		{{Key: "$set", Value: bson.M{
-			"failed_logins": bson.M{"$add": bson.A{bson.M{"$ifNull": bson.A{"$failed_logins", 0}}, 1}},
-		}}},
-		{{Key: "$set", Value: bson.M{"lock_now": bson.M{"$gte": bson.A{"$failed_logins", maxFailures}}}}},
-		{{Key: "$set", Value: bson.M{
-			"locked_until":  bson.M{"$cond": bson.A{"$lock_now", now.Add(lockFor), "$locked_until"}},
-			"failed_logins": bson.M{"$cond": bson.A{"$lock_now", 0, "$failed_logins"}},
-		}}},
-		{{Key: "$unset", Value: "lock_now"}},
-	}
-	var locked bool
-	err = r.s.inTx(ctx, func(ctx context.Context) error {
-		var after struct {
-			FailedLogins int `bson:"failed_logins"`
-		}
-		err := r.coll().FindOneAndUpdate(ctx, bson.M{"_id": oid}, pipeline,
-			options.FindOneAndUpdate().SetReturnDocument(options.After).SetProjection(bson.M{"failed_logins": 1})).Decode(&after)
-		if err != nil {
-			if errors.Is(err, mongo.ErrNoDocuments) {
-				return domain.ErrNotFound
-			}
-			return wrap("record login failure", err)
-		}
-		locked = after.FailedLogins == 0
-		return nil
-	})
-	if err != nil {
-		return false, err
-	}
-	return locked, nil
-}
-
-func (r users) ResetLoginFailures(ctx context.Context, id string) error {
-	return r.update(ctx, id, bson.M{"$set": bson.M{"failed_logins": 0}})
 }
 
 func (r users) ListAdminEmails(ctx context.Context) ([]string, error) {

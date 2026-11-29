@@ -204,7 +204,7 @@ func TestResetForgotRateLimitPerEmail(t *testing.T) {
 func TestResetForgotEmailKeyIsPrefixAndHash(t *testing.T) {
 	app := signupApp(t, stubStore{})
 	for i := 0; i < 5; i++ {
-		app.Limits.EmailActionEmail.Allow("forgot-email:"+formsHash("ana@example.com"), webTestNow)
+		app.Limits.ForgotEmail.Allow("forgot-email:"+formsHash("ana@example.com"), webTestNow)
 	}
 	rec := resetForgot(app.Router(), " Ana@Example.com ", "198.51.100.95")
 	if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), msgTooMany) {
@@ -279,8 +279,8 @@ func TestResetGetShowsThePasswordFormWithoutTouchingTheStore(t *testing.T) {
 	body := confirmAssertPage(t, rec, http.StatusOK, "Nova senha",
 		`<form method="post" action="/senha/redefinir"`, `type="hidden" name="token" value="x"`,
 		`name="password"`, `name="password_confirm"`, `autocomplete="new-password"`, `id="password-checklist"`,
-		`data-rule="history"`, "[→] SALVAR NOVA SENHA")
-	if got, want := strings.Count(body, `class="checklist__item"`), len(passwordChecklist(true)); got != want {
+		`id="password-server-rules"`, "[→] SALVAR NOVA SENHA")
+	if got, want := strings.Count(body, `class="checklist__item"`), len(resetChecklist()); got != want {
 		t.Errorf("%d checklist items, want %d", got, want)
 	}
 	if strings.Contains(body, resetInvalidText) {

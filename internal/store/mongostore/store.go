@@ -29,6 +29,12 @@ import (
 // default of 30.
 const serverSelectionTimeout = 10 * time.Second
 
+// operationTimeout is the client-side deadline of one database operation (the
+// driver's SetTimeout), applied only to a call whose context has none: a context
+// that already has a deadline keeps it. It bounds a stalled server, which would
+// otherwise hold a request, its goroutine and its pooled connection forever.
+const operationTimeout = 10 * time.Second
+
 var _ domain.Store = (*Store)(nil)
 
 // Store is a domain.Store on one MongoDB database.
@@ -44,12 +50,17 @@ type Store struct {
 // returns the store of database dbName. It does not create anything: call
 // EnsureSchema for that.
 func Open(ctx context.Context, uri, dbName string) (*Store, error) {
+	return open(ctx, uri, dbName, operationTimeout)
+}
+
+func open(ctx context.Context, uri, dbName string, timeout time.Duration) (*Store, error) {
 	if dbName == "" {
 		return nil, errors.New("mongostore: the database name is empty")
 	}
 	client, err := mongo.Connect(options.Client().
 		ApplyURI(uri).
 		SetServerSelectionTimeout(serverSelectionTimeout).
+		SetTimeout(timeout).
 		SetReadConcern(readconcern.Majority()).
 		SetWriteConcern(writeconcern.Majority()))
 	if err != nil {
@@ -130,14 +141,6 @@ func (s *Store) WithTx(ctx context.Context, fn func(ctx context.Context, r domai
 // takes part in the transaction of a caller that has one.
 func (s *Store) inTx(ctx context.Context, fn func(ctx context.Context) error) error {
 	return s.WithTx(ctx, func(ctx context.Context, _ domain.Repos) error { return fn(ctx) })
-}
-
-// Ping returns nil when the database answers.
-func (s *Store) Ping(ctx context.Context) error {
-	if err := s.client.Ping(ctx, readpref.Primary()); err != nil {
-		return fmt.Errorf("mongostore: ping: %w", err)
-	}
-	return nil
 }
 
 // Close releases the connections. It is idempotent: a second call returns nil.

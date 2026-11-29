@@ -230,11 +230,16 @@ func (u User) Validate() error {
 	if !u.Status.Valid() {
 		e.Add("status", MsgInvalid)
 	}
-	if u.FailedLogins < 0 {
-		e.Add("failed_logins", msgNegative)
-	}
 	if u.PasswordHash == "" {
 		e.Add("password_hash", MsgRequired)
+	}
+	switch {
+	case u.TermsAcceptedAt == nil && u.TermsVersion != "":
+		e.Add("terms_accepted_at", MsgRequired)
+	case u.TermsAcceptedAt != nil && u.TermsVersion == "":
+		e.Add("terms_version", MsgRequired)
+	case u.TermsAcceptedAt != nil:
+		e.AddIf("terms_version", TextProblem(u.TermsVersion, 1, TermsVersionMax, false))
 	}
 	return e.Err()
 }
@@ -313,9 +318,6 @@ func (s Session) Validate() error {
 	}
 	if !s.ExpiresAt.After(s.CreatedAt) {
 		e.Add("expires_at", msgAfterCreated)
-	}
-	if utf8.RuneCountInString(s.UserAgent) > UserAgentMax {
-		e.Add("user_agent", fmt.Sprintf("use no máximo %d caracteres", UserAgentMax))
 	}
 	return e.Err()
 }

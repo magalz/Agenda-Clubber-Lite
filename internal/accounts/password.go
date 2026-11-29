@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -16,6 +17,21 @@ import (
 // not match.
 const changeMsgWrongCurrent = "senha atual incorreta"
 
+// ErrWrongCurrentPassword is joined to the field error ChangePassword returns for
+// a current password that does not match, so the web layer can charge the client
+// (errors.Is) and still show the field error (errors.As). The account is never
+// written for it.
+var ErrWrongCurrentPassword = errors.New("accounts: wrong current password")
+
+// wrongCurrentPassword is the error of a current password that does not match:
+// the field error joined to ErrWrongCurrentPassword. Every flow that checks the
+// current password returns it.
+func wrongCurrentPassword() error {
+	var fe domain.FieldErrors
+	fe.Add("current_password", changeMsgWrongCurrent)
+	return errors.Join(ErrWrongCurrentPassword, fe.Err())
+}
+
 // passwordHashPassword hashes the new password; a variable so a test can count
 // the calls.
 var passwordHashPassword = auth.HashPassword
@@ -26,7 +42,8 @@ var passwordHashPassword = auth.HashPassword
 // session whose raw cookie value is keepSession stays.
 //
 // The checks that need no hashing come first, so a form with a field error never
-// spends an argon2 run; the web handler limits the rest per account. Any error
+// spends an argon2 run; the web handler limits the rest per account and blocks a
+// client after repeated wrong current passwords (ACL-146). Any error
 // that is not a domain.FieldErrors is a server error, an unknown or inactive
 // account included.
 func ChangePassword(ctx context.Context, store domain.Store, userID, keepSession, current, password, confirm string, now time.Time) error {
@@ -47,29 +64,12 @@ func ChangePassword(ctx context.Context, store domain.Store, userID, keepSession
 		return err
 	}
 
-	if u.LockedUntil != nil && now.Before(*u.LockedUntil) {
-		return ErrLoginLocked
-	}
-
 	ok, err := auth.VerifyPassword(u.PasswordHash, current)
 	if err != nil {
 		return fmt.Errorf("accounts: change password: check current password: %w", err)
 	}
 	if !ok {
-		locked, err := store.Repos().Users.RecordLoginFailure(ctx, u.ID, now, LoginMaxFailures, LoginLockFor)
-		if err != nil {
-			return fmt.Errorf("accounts: change password: record failure: %w", err)
-		}
-		if locked {
-			return ErrLoginLocked
-		}
-		fe.Add("current_password", changeMsgWrongCurrent)
-		return fe.Err()
-	}
-	if u.FailedLogins > 0 {
-		if err := store.Repos().Users.ResetLoginFailures(ctx, u.ID); err != nil {
-			return fmt.Errorf("accounts: change password: reset failures: %w", err)
-		}
+		return wrongCurrentPassword()
 	}
 
 	newHash, err := passwordHashPassword(password)
@@ -187,9 +187,10 @@ func passwordFieldErrors(fe *domain.FieldErrors, password, confirm, email string
 
 // CheckPasswordHistory reports whether password is not in the user's recent
 // password history after verifying current against the account's password.
-// It returns false without hashing when current or password is empty, password
-// exceeds auth.MaxLength runes, or the account is locked.
-func CheckPasswordHistory(ctx context.Context, store domain.Store, userID, current, password string, now time.Time) (bool, error) {
+// It returns false without hashing when current or password is empty or password
+// exceeds auth.MaxLength runes. A wrong current password is "false", never an
+// error, and nothing is written: the block by client belongs to the web layer.
+func CheckPasswordHistory(ctx context.Context, store domain.Store, userID, current, password string) (bool, error) {
 	if current == "" || password == "" || utf8.RuneCountInString(password) > auth.MaxLength {
 		return false, nil
 	}
@@ -201,23 +202,12 @@ func CheckPasswordHistory(ctx context.Context, store domain.Store, userID, curre
 	if u.Status != domain.UserStatusActive {
 		return false, fmt.Errorf("accounts: check password history: account %s is not active", userID)
 	}
-	if u.LockedUntil != nil && now.Before(*u.LockedUntil) {
-		return false, nil
-	}
 	ok, err := auth.VerifyPassword(u.PasswordHash, current)
 	if err != nil {
 		return false, fmt.Errorf("accounts: check password history: verify current password: %w", err)
 	}
 	if !ok {
-		if _, err := users.RecordLoginFailure(ctx, u.ID, now, LoginMaxFailures, LoginLockFor); err != nil {
-			return false, fmt.Errorf("accounts: check password history: record failure: %w", err)
-		}
 		return false, nil
-	}
-	if u.FailedLogins > 0 {
-		if err := users.ResetLoginFailures(ctx, u.ID); err != nil {
-			return false, fmt.Errorf("accounts: check password history: reset failures: %w", err)
-		}
 	}
 	reused, err := passwordInHistory(ctx, users, userID, password)
 	if err != nil {

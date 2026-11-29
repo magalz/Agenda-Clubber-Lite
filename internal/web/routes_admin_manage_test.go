@@ -80,7 +80,7 @@ func newMngWorld(t *testing.T) mngWorld {
 	w.ana = user("ana@example.com", "Ana Ativa", 1, func(u *domain.User) { u.PhoneIsWhatsApp = true })
 	w.cris = user("cris@example.com", "Cris Admin", 2, func(u *domain.User) { u.IsAdmin = true })
 	w.bia = user("bia@example.com", "Bia Bloqueada", 3, func(u *domain.User) {
-		u.Phone, u.Status = "81933334444", domain.UserStatusDisabled
+		u.Phone, u.Status = "8133334444", domain.UserStatusDisabled
 	})
 	w.paula = user("paula@example.com", "Paula Pendente", 4, func(u *domain.User) { u.Status = domain.UserStatusPendingApproval })
 
@@ -292,7 +292,7 @@ func TestMngAccountsListsActiveAndBlocked(t *testing.T) {
 	if strings.Contains(ana, "item-list__status") {
 		t.Errorf("a person who is not an admin has a badge:\n%s", ana)
 	}
-	if got := colField(t, ana, colMetaRE, "meta line"); got != "ana@example.com · 81911112222 (WhatsApp)" {
+	if got := colField(t, ana, colMetaRE, "meta line"); got != "ana@example.com · (81) 91111-2222 (WhatsApp)" {
 		t.Errorf("meta line of Ana = %q", got)
 	}
 	form := admForm(ana, "/admin/conta/bloquear")
@@ -309,7 +309,7 @@ func TestMngAccountsListsActiveAndBlocked(t *testing.T) {
 	if got := colField(t, cris, colStatusRE, "badge"); got != "Admin" {
 		t.Errorf("badge of Cris = %q, want Admin", got)
 	}
-	if got := colField(t, cris, colMetaRE, "meta line"); got != "cris@example.com · 81911112222" {
+	if got := colField(t, cris, colMetaRE, "meta line"); got != "cris@example.com · (81) 91111-2222" {
 		t.Errorf("meta line of Cris = %q", got)
 	}
 	if admForm(cris, "/admin/conta/bloquear") == "" {
@@ -317,14 +317,20 @@ func TestMngAccountsListsActiveAndBlocked(t *testing.T) {
 	}
 
 	bia := colRow(t, blocked, "Bia Bloqueada")
-	if got := colField(t, bia, colMetaRE, "meta line"); got != "bia@example.com · 81933334444" {
+	if got := colField(t, bia, colMetaRE, "meta line"); got != "bia@example.com · (81) 3333-4444" {
 		t.Errorf("meta line of Bia = %q", got)
+	}
+	for _, row := range []string{ana, cris, bia} {
+		if strings.Contains(row, "81911112222") || strings.Contains(row, "8133334444") {
+			t.Errorf("a row shows the bare digits of a phone:\n%s", row)
+		}
 	}
 	form = admForm(bia, "/admin/conta/desbloquear")
 	if form == "" {
 		t.Fatalf("Bia's row has no unblock form:\n%s", bia)
 	}
 	wantAll(t, "Bia's unblock form", form, admHidden("user_id", w.bia.ID), "[→] DESBLOQUEAR", `<span class="sr-only"> Bia Bloqueada</span>`)
+	wantReasonHints(t, "Ana's row", ana)
 	if strings.Contains(bia, "/admin/conta/bloquear") || strings.Contains(form, `name="reason"`) {
 		t.Errorf("a blocked account has a block form:\n%s", bia)
 	}
@@ -458,6 +464,7 @@ func TestMngCollectivesListsTheApprovedOnes(t *testing.T) {
 				// One line says what each checkbox does.
 				"não podem criar nem editar eventos",
 				"ninguém decide pedidos de entrada, promove, rebaixa nem renomeia, e novos pedidos de entrada são recusados")
+			wantReasonHints(t, tt.c.Name+" row", row)
 			if got := mngChecked(t, form, "events_blocked"); got != tt.events {
 				t.Errorf("events_blocked checked = %v, want %v", got, tt.events)
 			}

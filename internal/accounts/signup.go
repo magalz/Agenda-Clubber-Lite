@@ -23,6 +23,7 @@ const (
 	signupMsgPick             = "escolha um coletivo da lista"
 	signupMsgNameInUse        = "nome já em uso; escolha outro"
 	signupMsgNewAsOwner       = "quem cria um coletivo novo entra como administrador (master)"
+	signupMsgTerms            = "marque a caixa para aceitar os Termos de Uso e o Aviso de Privacidade"
 )
 
 // SignupInput is the signup form as the person filled it in.
@@ -37,6 +38,7 @@ type SignupInput struct {
 	CollectiveID    string                // an approved collective picked from the suggestions; empty when a name was typed
 	CollectiveName  string                // the typed name, used when CollectiveID is empty
 	Role            domain.Role
+	AcceptTerms     bool // the box for the Termos de Uso and the Aviso de Privacidade
 }
 
 // signupFields holds the form values Signup uses once they passed validation.
@@ -72,7 +74,7 @@ type signupPrepared struct {
 // registered address with a bad collective or role gets the same field errors
 // as a new one (and no email). A domain.FieldErrors holds what the person can
 // fix, under the keys name, email, phone, password, password_confirm,
-// collective_kind, collective and role; any other error is a server error.
+// collective_kind, collective, role and aceite; any other error is a server error.
 // origin is the site address (APP_ORIGIN) the email links start with.
 func Signup(ctx context.Context, store domain.Store, origin string, now time.Time, in SignupInput) error {
 	f, err := signupValidate(in)
@@ -161,6 +163,9 @@ func signupValidate(in SignupInput) (signupFields, error) {
 	if !in.Role.Valid() {
 		fe.Add("role", signupMsgRole)
 	}
+	if !in.AcceptTerms {
+		fe.Add("aceite", signupMsgTerms)
+	}
 
 	// A picked collective is looked up in the transaction; only a typed name is
 	// checked here.
@@ -214,6 +219,8 @@ func signupTx(ctx context.Context, r domain.Repos, origin string, now time.Time,
 		PhoneIsWhatsApp:   in.PhoneIsWhatsApp,
 		PasswordHash:      p.passwordHash,
 		PasswordChangedAt: now,
+		TermsAcceptedAt:   &now,
+		TermsVersion:      domain.CurrentTermsVersion,
 		Status:            domain.UserStatusPendingEmail,
 		CreatedAt:         now,
 		UpdatedAt:         now,

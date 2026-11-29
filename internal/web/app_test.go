@@ -110,7 +110,8 @@ func TestUnknownRouteIs404(t *testing.T) {
 
 func TestPanicIsRecovered(t *testing.T) {
 	r, logs := newRouter(t)
-	r.GET("/boom", func(*gin.Context) { panic("kaboom-value") })
+	// The value stands for request data a handler could put in a panic: it must not reach the log.
+	r.GET("/boom", func(*gin.Context) { panic("kaboom pessoa@example.com") })
 
 	rec := serve(r, http.MethodGet, "/boom")
 	if rec.Code != http.StatusInternalServerError {
@@ -132,8 +133,11 @@ func TestPanicIsRecovered(t *testing.T) {
 	if panicLine == nil {
 		t.Fatalf("no ERROR log entry for the panic: %s", logs)
 	}
-	if panicLine["panic"] != "kaboom-value" {
-		t.Errorf("logged panic = %v, want kaboom-value", panicLine["panic"])
+	if panicLine["panic_type"] != "string" {
+		t.Errorf("logged panic_type = %v, want string", panicLine["panic_type"])
+	}
+	if _, ok := panicLine["panic"]; ok || strings.Contains(logs.String(), "pessoa@example.com") {
+		t.Errorf("the panic value must not be logged: %s", logs)
 	}
 	if stack, _ := panicLine["stack"].(string); !strings.Contains(stack, "app_test.go") {
 		t.Errorf("logged stack does not reach the panicking handler: %q", stack)

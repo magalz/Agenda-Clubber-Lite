@@ -339,18 +339,15 @@ func (f txFixture) wantMutated(e env) {
 	isErr(e.t, "event of the deleted collective", err, domain.ErrNotFound)
 }
 
-// RunTx runs the contract of Store.WithTx and Store.Ping.
+// RunTx runs the contract of Store.WithTx and Store.Close.
 func RunTx(t *testing.T, newStore NewStore) {
 	t.Helper()
 	runSubtests(t, newStore, []subtest{
-		{"Ping succeeds on a working store", func(t *testing.T, e env) {
-			noErr(t, "Ping", e.s.Ping(e.ctx))
-		}},
 		{"Close can be called twice, and the Store is unusable after it", func(t *testing.T, e env) {
 			noErr(t, "first Close", e.s.Close(e.ctx))
 			noErr(t, "second Close", e.s.Close(e.ctx))
-			if err := e.s.Ping(e.ctx); err == nil {
-				t.Error("Ping after Close succeeded")
+			if _, err := e.s.Repos().Users.ByEmail(e.ctx, "a@example.com"); err == nil || errors.Is(err, domain.ErrNotFound) {
+				t.Errorf("a read after Close = %v, want a driver error", err)
 			}
 		}},
 		{"WithTx commits the writes when fn returns nil, and fn sees its own writes", func(t *testing.T, e env) {
@@ -637,8 +634,8 @@ func RunTx(t *testing.T, newStore NewStore) {
 				}
 			}
 		}},
-		{"concurrent Users.RecordLoginFailure vs Sessions.Create succeeds without write conflicts", func(t *testing.T, e env) {
-			u := e.user("race-login-failure")
+		{"concurrent Users.MarkPasswordReminded vs Sessions.Create succeeds without write conflicts", func(t *testing.T, e env) {
+			u := e.user("race-password-reminded")
 			const workers = 4
 			const iters = 20
 			for i := range iters {
@@ -650,12 +647,12 @@ func RunTx(t *testing.T, newStore NewStore) {
 					go func(idx int) {
 						defer wg.Done()
 						<-start
-						_, errs[idx] = e.r.Users.RecordLoginFailure(e.ctx, u.ID, base, 1000, time.Minute)
+						errs[idx] = e.r.Users.MarkPasswordReminded(e.ctx, u.ID, base)
 					}(w)
 					go func(idx int) {
 						defer wg.Done()
 						<-start
-						sess := newSession(u.ID, fmt.Sprintf("race-fail-sess-%d-%d", i, w))
+						sess := newSession(u.ID, fmt.Sprintf("race-remind-sess-%d-%d", i, w))
 						errs[idx] = e.r.Sessions.Create(e.ctx, sess)
 					}(workers + w)
 				}
@@ -664,10 +661,6 @@ func RunTx(t *testing.T, newStore NewStore) {
 				for idx, err := range errs {
 					noErr(t, fmt.Sprintf("iter %d worker %d", i, idx), err)
 				}
-			}
-			got := e.getUser(u.ID)
-			if got.FailedLogins != workers*iters {
-				t.Errorf("FailedLogins = %d, want %d", got.FailedLogins, workers*iters)
 			}
 		}},
 	})

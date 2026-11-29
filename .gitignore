@@ -4,13 +4,6 @@
 !.env.example
 login-smtp
 
-# Local data
-data/
-*.db
-*.db-shm
-*.db-wal
-*.db-journal
-
 # Build output
 /bin/
 /dist/

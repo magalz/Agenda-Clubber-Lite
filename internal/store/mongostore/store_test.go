@@ -452,3 +452,53 @@ func TestWithTxHandsFnAContextWithASession(t *testing.T) {
 		t.Error("the context of fn carries no session")
 	}
 }
+
+// --- Operation timeout ---
+
+func TestOperationTimeoutIsTenSeconds(t *testing.T) {
+	if mongostore.OperationTimeout != 10*time.Second {
+		t.Errorf("OperationTimeout = %v, want 10s", mongostore.OperationTimeout)
+	}
+}
+
+// A call that outlasts the client timeout fails with a deadline error instead
+// of hanging, in a plain operation and inside a transaction.
+func TestOpenGivesEveryOperationADeadline(t *testing.T) {
+	uri := mongotest.URI(t)
+	// A random name, like mongotest.New: worktrees that share one server must not meet.
+	db := "acltest_" + bson.NewObjectID().Hex()
+	mongotest.DropOnCleanup(t, uri, db)
+
+	// The setup runs under its own generous deadline, which replaces the short
+	// client timeout: a busy test server must not fail the open or the insert.
+	setup, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	s, err := mongostore.OpenWithTimeout(setup, uri, db, 300*time.Millisecond)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close(context.Background()) })
+
+	coll := s.DB().Collection("slow")
+	if _, err := coll.InsertOne(setup, bson.M{"x": 1}); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	// $where runs JavaScript on the server for each document: it outlasts the timeout.
+	slow := bson.M{"$where": "sleep(3000) || true"}
+
+	start := time.Now()
+	err = coll.FindOne(t.Context(), slow).Err()
+	if !mongo.IsTimeout(err) {
+		t.Errorf("a slow find returned %v, want a timeout", err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("the slow find took %v, want about the timeout", d)
+	}
+
+	err = s.WithTx(t.Context(), func(ctx context.Context, _ domain.Repos) error {
+		return coll.FindOne(ctx, slow).Err()
+	})
+	if !mongo.IsTimeout(err) {
+		t.Errorf("a slow find in WithTx returned %v, want a timeout", err)
+	}
+}

@@ -2,7 +2,6 @@ package storetest
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -17,28 +16,17 @@ func RunSessions(t *testing.T, newStore NewStore) {
 			u := e.user("ana")
 			s := e.session(u.ID, "s1", func(s *domain.Session) {
 				s.LastSeenAt = at(time.Minute)
-				s.UserAgent = "curl/8"
 			})
 			got, err := e.r.Sessions.Get(e.ctx, s.Hash)
 			noErr(t, "Get", err)
 			wantEqual(t, "session", normSession(got), normSession(s))
 		}},
-		{"create keeps a user agent of the maximum length in runes", func(t *testing.T, e env) {
-			u := e.user("ana")
-			s := e.session(u.ID, "s1", func(s *domain.Session) { s.UserAgent = strings.Repeat("é", domain.UserAgentMax) })
-			got, err := e.r.Sessions.Get(e.ctx, s.Hash)
-			noErr(t, "Get", err)
-			if got.UserAgent != s.UserAgent {
-				t.Errorf("UserAgent has %d bytes, want the %d it was stored with", len(got.UserAgent), len(s.UserAgent))
-			}
-		}},
 		{"create validates before it looks for the user", func(t *testing.T, e env) {
 			s := newSession(unknownRefs[0], "s1", func(s *domain.Session) {
 				s.Hash = []byte("short")
 				s.ExpiresAt = s.CreatedAt
-				s.UserAgent = strings.Repeat("x", domain.UserAgentMax+1)
 			})
-			wantFieldErrors(t, "create", e.r.Sessions.Create(e.ctx, s), "hash", "expires_at", "user_agent")
+			wantFieldErrors(t, "create", e.r.Sessions.Create(e.ctx, s), "hash", "expires_at")
 		}},
 		{"create without a user is a validation error", func(t *testing.T, e env) {
 			wantFieldErrors(t, "create", e.r.Sessions.Create(e.ctx, newSession("", "s1")), "user_id")

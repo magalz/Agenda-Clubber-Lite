@@ -77,7 +77,7 @@ func (a *App) profileData(c *gin.Context, u domain.User, code, alert string) Pag
 		Title: "Editar Perfil", Nav: "perfil",
 		Form: url.Values{
 			"name":              {u.Name},
-			"phone":             {u.Phone},
+			"phone":             {fmtPhone(u.Phone)},
 			"phone_is_whatsapp": {whatsapp},
 		},
 		Data: v,
@@ -122,8 +122,9 @@ func (a *App) profileSubmit(c *gin.Context) {
 	}
 }
 
-// profileEmailSubmit asks for a confirmation link. Like the other forms that
-// mail a link, it counts the post against the client address and the address
+// profileEmailSubmit asks for a confirmation link, after the current password
+// (a stolen session cannot repoint the account's email). Like the other forms
+// that mail a link, it counts the post against the client address and the address
 // named in the form before doing any work. The answer is the same whether or
 // not the new address is free: the service never tells the caller, and neither
 // the address nor the token reaches the page, the URL or the log.
@@ -133,22 +134,30 @@ func (a *App) profileEmailSubmit(c *gin.Context) {
 		return
 	}
 	now := a.Now()
-	form, allowed, err := a.emailForm(c, a.Limits.EmailAction, a.Limits.EmailActionEmail, "perfil-email", now)
+	form, allowed, err := a.emailForm(c, a.Limits.ProfileEmail, a.Limits.ProfileEmailEmail, "perfil-email", now)
 	if err != nil {
 		c.String(http.StatusBadRequest, "requisição inválida")
 		return
 	}
+	// Like /senha/trocar: a client blocked by wrong passwords is refused before
+	// any Argon2 work, and each wrong password charges the client one failure.
 	alert := ""
-	if !allowed {
+	switch {
+	case !allowed:
 		alert = msgTooMany
+	case a.passwordBlocked(c):
+		alert = changeMsgLocked
 	}
 	data := a.profileData(c, u, "", alert)
 	data.Form.Set("email", form.Get("email"))
-	if !allowed {
+	if alert != "" {
 		a.page(c, http.StatusTooManyRequests, "app/perfil", data)
 		return
 	}
-	err = accounts.RequestEmailChange(c.Request.Context(), a.Store, a.Cfg.Origin, u, form.Get("email"), now)
+	err = accounts.RequestEmailChange(c.Request.Context(), a.Store, a.Cfg.Origin, u, form.Get("email"), form.Get("current_password"), now)
+	if errors.Is(err, accounts.ErrWrongCurrentPassword) {
+		a.chargePasswordFailure(c)
+	}
 	var fieldErrs domain.FieldErrors
 	switch {
 	case err == nil:
@@ -186,7 +195,7 @@ func (a *App) confirmEmailRender(c *gin.Context, status int, token, message stri
 // reaches the logs. Guessing a token costs the store a lookup, so the form is
 // limited per client address, like login, before any store work.
 func (a *App) confirmEmailSubmit(c *gin.Context) {
-	allowed := a.Limits.Login.Allow("confirm:"+c.ClientIP(), a.Now())
+	allowed := a.Limits.Confirm.Allow("confirm:"+clientKey(c), a.Now())
 	form, err := a.parseForm(c)
 	if err != nil {
 		c.String(http.StatusBadRequest, "requisição inválida")

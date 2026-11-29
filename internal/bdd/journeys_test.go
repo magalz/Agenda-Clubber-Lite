@@ -112,6 +112,7 @@ func TestJourneySignupConfirmApproveLogin(t *testing.T) {
 					"password_confirm": {testPassword},
 					"collective_kind":  {string(domain.CollectiveKindColetivo)},
 					"collective_name":  {"Coletivo Aurora"},
+					"aceite":           {"1"},
 					"role":             {string(domain.RoleOwner)},
 				})
 				if resp.Status != http.StatusSeeOther || resp.Location != "/cadastro/enviado" {
@@ -157,8 +158,8 @@ func TestJourneySignupConfirmApproveLogin(t *testing.T) {
 				msgs := w.OutboxMessages("admin@agenda.test")
 				found := false
 				for _, m := range msgs {
-					if strings.Contains(m.Subject, "Novo cadastro para aprovar: Ana Silva") &&
-						strings.Contains(m.Text, "Coletivo Aurora") {
+					if m.Subject == "Novo cadastro para analisar" &&
+						!strings.Contains(m.Text, "Ana Silva") && !strings.Contains(m.Text, "Coletivo Aurora") {
 						found = true
 						break
 					}

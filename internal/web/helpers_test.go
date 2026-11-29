@@ -55,7 +55,6 @@ func (stubStore) Repos() domain.Repos { return domain.Repos{} }
 func (stubStore) WithTx(context.Context, func(context.Context, domain.Repos) error) error {
 	panic("web test: stubStore.WithTx")
 }
-func (stubStore) Ping(context.Context) error  { return nil }
 func (stubStore) Close(context.Context) error { return nil }
 
 // newTestApp builds the production-mode App the handler and layout tests share,
@@ -106,7 +105,7 @@ func insertWebUser(t *testing.T, store domain.Store, email string, mutate ...fun
 // browser would send.
 func loginAs(t *testing.T, app *App, user domain.User) *http.Cookie {
 	t.Helper()
-	raw, _, err := auth.StartSession(context.Background(), app.Store.Repos().Sessions, user.ID, "test-agent", app.Now())
+	raw, _, err := auth.StartSession(context.Background(), app.Store.Repos().Sessions, user.ID, app.Now())
 	if err != nil {
 		t.Fatalf("start session for %s: %v", user.Email, err)
 	}

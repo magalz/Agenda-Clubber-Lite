@@ -81,7 +81,7 @@ func specs() []collectionSpec {
 			name: colUsers,
 			validator: validator(tObjectID,
 				[]string{"name", "email", "phone", "phone_is_whatsapp", "password_hash", "password_changed_at",
-					"status", "is_admin", "failed_logins", "created_at", "updated_at"},
+					"status", "is_admin", "created_at", "updated_at"},
 				bson.M{
 					"name":                 tString,
 					"email":                tString,
@@ -91,11 +91,11 @@ func specs() []collectionSpec {
 					"password_history":     bson.M{"bsonType": "array", "items": tString, "maxItems": 1},
 					"password_changed_at":  tDate,
 					"password_reminded_at": tDate,
+					"terms_accepted_at":    tDate,
+					"terms_version":        tString,
 					"status": tEnum(domain.UserStatusPendingEmail, domain.UserStatusPendingApproval,
 						domain.UserStatusActive, domain.UserStatusDisabled),
 					"is_admin":          tBool,
-					"failed_logins":     tInt,
-					"locked_until":      tDate,
 					"email_verified_at": tDate,
 					"approved_at":       tDate,
 					"approved_by":       tObjectID,
@@ -130,13 +130,12 @@ func specs() []collectionSpec {
 		{
 			name: colSessions,
 			validator: validator(tBinary,
-				[]string{"user_id", "created_at", "last_seen_at", "expires_at", "user_agent"},
+				[]string{"user_id", "created_at", "last_seen_at", "expires_at"},
 				bson.M{
 					"user_id":      tObjectID,
 					"created_at":   tDate,
 					"last_seen_at": tDate,
 					"expires_at":   tDate,
-					"user_agent":   tString,
 				}),
 			indexes: []mongo.IndexModel{
 				index("user_id", false, bson.D{key("user_id")}),

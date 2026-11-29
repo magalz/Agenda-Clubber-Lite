@@ -56,7 +56,7 @@ func (a *App) resetForgotRender(c *gin.Context, status int, form url.Values, v r
 // message (empty for none) is an alert above the form, and no password is
 // ever written back.
 func resetFormData(token, message string) PageData {
-	return PageData{Title: "Nova senha", Data: resetView{State: resetStateForm, Token: token, Message: message, Checklist: passwordChecklist(true)}}
+	return PageData{Title: "Nova senha", Data: resetView{State: resetStateForm, Token: token, Message: message, Checklist: resetChecklist()}}
 }
 
 // resetFormRender shows the reset form with a 200, or with a 422 and the
@@ -85,12 +85,12 @@ func (a *App) resetForgotShow(c *gin.Context) {
 // find out which addresses are registered.
 func (a *App) resetForgotSubmit(c *gin.Context) {
 	now := a.Now()
-	form, allowed, err := a.emailForm(c, a.Limits.EmailAction, a.Limits.EmailActionEmail, "forgot", now)
+	form, allowed, err := a.emailForm(c, a.Limits.Forgot, a.Limits.ForgotEmail, "forgot", now)
 	if err != nil {
 		c.String(http.StatusBadRequest, "requisição inválida")
 		return
 	}
-	if !allowed {
+	if !allowed || !a.chargeAnonymousMail("forgot", now) {
 		a.resetForgotRender(c, http.StatusTooManyRequests, form, resetView{State: resetStateForm, Message: msgTooMany})
 		return
 	}
@@ -123,7 +123,7 @@ func (a *App) resetShow(c *gin.Context) {
 // with a refused password costs argon2 work (the history check) and stays
 // usable, so the form is limited per client address, like login.
 func (a *App) resetSubmit(c *gin.Context) {
-	allowed := a.Limits.Login.Allow("reset:"+c.ClientIP(), a.Now())
+	allowed := a.Limits.Reset.Allow("reset:"+clientKey(c), a.Now())
 	form, err := a.parseForm(c)
 	if err != nil {
 		c.String(http.StatusBadRequest, "requisição inválida")

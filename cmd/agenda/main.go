@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,7 +40,7 @@ commands:
   migrate         create or update the database schema (safe to run again)
   healthcheck     probe the running server's /healthz and exit 0 if it answers 200
   create-admin    create an active admin: --name, --email and --phone, password on stdin
-  seed-dev        fill a dev database with sample accounts and collectives (APP_ENV=dev, SEED_PASSWORD)
+  seed-dev        fill a dev database with sample accounts, collectives and events (APP_ENV=dev, SEED_PASSWORD)
 `
 )
 
@@ -254,6 +255,13 @@ func serve(ctx context.Context, getenv func(string) string, stdout, stderr io.Wr
 // variable so a test can shorten it.
 var cleanupInterval = time.Hour
 
+// outboxRetention is how long the cleanup keeps a sent or given-up email (BDR-006).
+const outboxRetention = 30 * 24 * time.Hour
+
+// auditRetentionMonths is how many calendar months the cleanup keeps an audit
+// entry (LGPD retention period decided by the PO).
+const auditRetentionMonths = 12
+
 // dailyInterval is how often serve sends password expiry reminders; a variable
 // so a test can shorten it.
 var dailyInterval = 24 * time.Hour
@@ -344,23 +352,32 @@ func dailyLoop(ctx context.Context, log *slog.Logger, store domain.Store, origin
 	defer ticker.Stop()
 	for {
 		now := time.Now().UTC()
-		n, err := sendPasswordReminders(ctx, store, origin, now)
+		var n int
+		var err error
+		if guard(log, "daily-password-reminders", func() { n, err = sendPasswordReminders(ctx, store, origin, now) }) {
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				log.Error("daily: password reminders failed", "err", err)
+			} else {
+				log.Info("daily: password reminders sent", "count", n)
+			}
+		}
+		var purged int
+		if guard(log, "daily-unconfirmed-signups", func() { purged, err = purgeUnconfirmedSignups(ctx, store, now) }) {
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				// The purge goes on after a failed account, so it returns both.
+				log.Error("daily: unconfirmed signups failed", "count", purged, "err", err)
+			} else {
+				log.Info("daily: unconfirmed signups purged", "count", purged)
+			}
+		}
 		if ctx.Err() != nil {
 			return
-		}
-		if err != nil {
-			log.Error("daily: password reminders failed", "err", err)
-		} else {
-			log.Info("daily: password reminders sent", "count", n)
-		}
-		purged, err := purgeUnconfirmedSignups(ctx, store, now)
-		if ctx.Err() != nil {
-			return
-		}
-		if err != nil {
-			log.Error("daily: unconfirmed signups failed", "err", err)
-		} else {
-			log.Info("daily: unconfirmed signups purged", "count", purged)
 		}
 		select {
 		case <-ctx.Done():
@@ -368,6 +385,20 @@ func dailyLoop(ctx context.Context, log *slog.Logger, store domain.Store, origin
 		case <-ticker.C:
 		}
 	}
+}
+
+// guard runs fn and reports whether it returned. A panic is logged at Error with
+// the job's name, the panic value's Go type and the stack, and the caller goes
+// on: a bug in one pass of a job must not take the process down. The value
+// itself is never logged: it may be formatted from personal data.
+func guard(log *slog.Logger, job string, fn func()) (ok bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Error("job panicked", "job", job, "panic_type", fmt.Sprintf("%T", r), "stack", string(debug.Stack()))
+		}
+	}()
+	fn()
+	return true
 }
 
 // purgeLoop removes the expired rows at once and then every cleanupInterval,
@@ -376,7 +407,7 @@ func purgeLoop(ctx context.Context, log *slog.Logger, repos domain.Repos) {
 	ticker := time.NewTicker(cleanupInterval)
 	defer ticker.Stop()
 	for {
-		purgeExpired(ctx, log, repos)
+		guard(log, "cleanup", func() { purgeExpired(ctx, log, repos) })
 		select {
 		case <-ctx.Done():
 			return
@@ -385,27 +416,34 @@ func purgeLoop(ctx context.Context, log *slog.Logger, repos domain.Repos) {
 	}
 }
 
-// purgeExpired deletes the expired sessions and the used or expired tokens. The
-// two are independent: a failure of the first does not skip the second. Each logs
+// purgeExpired deletes the expired sessions, the used or expired tokens and the
+// emails sent or given up more than outboxRetention ago, and the audit entries
+// older than auditRetentionMonths. The four are independent and each runs under
+// its own guard: a failure or a panic of one does not skip the others. Each logs
 // the number it removed at Info, also when it is 0, or its failure at Error; a
 // failure caused by the shutdown is not logged.
 func purgeExpired(ctx context.Context, log *slog.Logger, repos domain.Repos) {
 	now := time.Now().UTC()
-	sessions, sessionsErr := repos.Sessions.DeleteExpired(ctx, now)
-	tokens, tokensErr := repos.Tokens.DeleteExpired(ctx, now)
-	if ctx.Err() != nil {
-		return
+	step := func(name, what string, run func() (int, error)) {
+		guard(log, "cleanup: "+name, func() {
+			n, err := run()
+			switch {
+			case ctx.Err() != nil:
+			case err != nil:
+				log.Error("cleanup: removing "+what+" failed", "err", err)
+			default:
+				log.Info("cleanup: "+what+" removed", "count", n)
+			}
+		})
 	}
-	if sessionsErr != nil {
-		log.Error("cleanup: removing expired sessions failed", "err", sessionsErr)
-	} else {
-		log.Info("cleanup: expired sessions removed", "count", sessions)
-	}
-	if tokensErr != nil {
-		log.Error("cleanup: removing expired tokens failed", "err", tokensErr)
-	} else {
-		log.Info("cleanup: expired tokens removed", "count", tokens)
-	}
+	step("sessions", "expired sessions", func() (int, error) { return repos.Sessions.DeleteExpired(ctx, now) })
+	step("tokens", "expired tokens", func() (int, error) { return repos.Tokens.DeleteExpired(ctx, now) })
+	step("outbox", "finished emails", func() (int, error) {
+		return repos.Outbox.DeleteFinishedBefore(ctx, now.Add(-outboxRetention))
+	})
+	step("audit", "old audit entries", func() (int, error) {
+		return repos.AuditEntries.DeleteBefore(ctx, now.AddDate(0, -auditRetentionMonths, 0))
+	})
 }
 
 // newLogger logs JSON in production and text in development.

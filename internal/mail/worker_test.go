@@ -754,3 +754,116 @@ func (c *claimFailsOnce) Claim(ctx context.Context, now time.Time, lease time.Du
 	}
 	return c.Outbox.Claim(ctx, now, lease, limit)
 }
+
+func TestWorkerRecoversFromASenderPanicAndDeliversTheNextMessage(t *testing.T) {
+	ob := newOutbox(t)
+	clock := &fakeClock{t: workerT0}
+	sender := &fakeSender{send: func(_ context.Context, m domain.OutboxMessage) error {
+		if m.To == "ana@example.com" {
+			panic("render failed for ana@example.com with token-abc123")
+		}
+		return nil
+	}}
+	var logs syncBuffer
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	w := newWorker(ob, sender, clock, log)
+	bad := enqueue(t, ob, "ana@example.com", workerT0)
+	enqueue(t, ob, "bia@example.com", workerT0)
+
+	// A panic that escapes is reported here, not left to end the test binary.
+	var sent, failed int
+	var err error
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("a panic escaped RunOnce: %v", r)
+			}
+		}()
+		sent, failed, err = w.RunOnce(t.Context())
+	}()
+	if err != nil || sent != 1 || failed != 1 {
+		t.Fatalf("RunOnce = sent %d, failed %d, err %v; want sent 1, failed 1, nil", sent, failed, err)
+	}
+
+	out := logs.String()
+	for _, want := range []string{"level=ERROR", "id=" + bad.ID, "panic_type=string", "stack="} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the log does not contain %q:\n%s", want, out)
+		}
+	}
+	for _, secret := range []string{bad.To, bad.Subject, bad.Text, "token-", "ana@example.com"} {
+		if strings.Contains(out, secret) {
+			t.Errorf("the log contains %q, which belongs to the message:\n%s", secret, out)
+		}
+	}
+
+	// The panicking message is a failed attempt, retried after the first delay.
+	got := peek(t, ob, workerT0.Add(RetryDelays[0]))
+	if len(got) != 1 || got[0].ID != bad.ID || got[0].Attempts != 1 || got[0].LastError == "" || strings.Contains(got[0].LastError, "token-abc123") {
+		t.Fatalf("stored message after the panic = %+v, want attempt 1 with a last error that does not carry the panic value", got)
+	}
+}
+
+func TestWorkerGiveUpIsLoggedAtError(t *testing.T) {
+	ob := newOutbox(t)
+	clock := &fakeClock{t: workerT0}
+	sender := &fakeSender{send: func(context.Context, domain.OutboxMessage) error { return errors.New("smtp: 451 try again later") }}
+	var logs syncBuffer
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	w := newWorker(ob, sender, clock, log)
+	m := enqueue(t, ob, "ana@example.com", workerT0)
+
+	for i := range MaxAttempts {
+		clock.Set(workerT0.Add(time.Duration(i) * 7 * time.Hour))
+		wantRun(t, w, t.Context(), 0, 1)
+	}
+
+	var giveUps, retries int
+	for _, line := range strings.Split(logs.String(), "\n") {
+		switch {
+		case strings.Contains(line, "giving up"):
+			giveUps++
+			for _, want := range []string{"level=ERROR", "id=" + m.ID, "attempt=6", "gave_up=true", "error="} {
+				if !strings.Contains(line, want) {
+					t.Errorf("the give-up line does not contain %q: %s", want, line)
+				}
+			}
+		case strings.Contains(line, "will retry"):
+			retries++
+			if !strings.Contains(line, "level=WARN") {
+				t.Errorf("a retry line is not at Warn: %s", line)
+			}
+		}
+	}
+	if giveUps != 1 || retries != MaxAttempts-1 {
+		t.Errorf("logged %d give-up and %d retry lines, want 1 and %d", giveUps, retries, MaxAttempts-1)
+	}
+}
+
+// panicClaim panics in Claim with a value that carries personal data.
+type panicClaim struct{ domain.Outbox }
+
+func (panicClaim) Claim(context.Context, time.Time, time.Duration, int) ([]domain.OutboxMessage, error) {
+	panic("claim failed for ana@example.com token-abc123")
+}
+
+func TestWorkerRunGuardedLogsThePanicTypeAndNotTheValue(t *testing.T) {
+	var logs syncBuffer
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	w := newWorker(panicClaim{newOutbox(t)}, &fakeSender{}, &fakeClock{t: workerT0}, log)
+
+	if err := w.runGuarded(t.Context()); err != nil {
+		t.Fatalf("runGuarded = %v, want nil after a recovered panic", err)
+	}
+	out := logs.String()
+	for _, want := range []string{"level=ERROR", "job=outbox", "panic_type=string", "stack="} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the log does not contain %q:\n%s", want, out)
+		}
+	}
+	for _, secret := range []string{"ana@example.com", "token-abc123"} {
+		if strings.Contains(out, secret) {
+			t.Errorf("the log contains %q, which the panic value carried:\n%s", secret, out)
+		}
+	}
+}

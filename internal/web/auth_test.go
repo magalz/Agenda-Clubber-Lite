@@ -647,9 +647,6 @@ func TestSignIn(t *testing.T) {
 		if s.UserID != ana.ID {
 			t.Errorf("session user = %q, want %q", s.UserID, ana.ID)
 		}
-		if s.UserAgent != "sonda/1.0" {
-			t.Errorf("session user agent = %q, want sonda/1.0", s.UserAgent)
-		}
 		if rec2 := do(r, http.MethodGet, "/publica", nil, withCookie(c)); rec2.Body.String() != "user="+ana.ID+" token="+c.Value {
 			t.Errorf("the new cookie does not sign Ana in: %q", rec2.Body)
 		}
@@ -1139,10 +1136,18 @@ func TestNewAppLimits(t *testing.T) {
 		{"login", app.Limits.Login, 10, time.Minute},
 		{"signup", app.Limits.Signup, 5, time.Hour},
 		{"signup email", app.Limits.SignupEmail, 5, time.Hour},
-		{"email action", app.Limits.EmailAction, 5, time.Hour},
-		{"email action email", app.Limits.EmailActionEmail, 5, time.Hour},
+		{"confirm", app.Limits.Confirm, 10, time.Minute},
+		{"reset", app.Limits.Reset, 10, time.Minute},
+		{"resend", app.Limits.Resend, 5, time.Hour},
+		{"resend email", app.Limits.ResendEmail, 5, time.Hour},
+		{"forgot", app.Limits.Forgot, 5, time.Hour},
+		{"forgot email", app.Limits.ForgotEmail, 5, time.Hour},
+		{"profile email", app.Limits.ProfileEmail, 5, time.Hour},
+		{"profile email email", app.Limits.ProfileEmailEmail, 5, time.Hour},
 		{"suggestions", app.Limits.Suggestions, 60, time.Minute},
 		{"password check", app.Limits.PasswordCheck, 30, time.Minute},
+		{"password failures", app.Limits.PasswordFailures, 5, 15 * time.Minute},
+		{"anonymous mail", app.Limits.AnonymousMail, 100, 24 * time.Hour},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -4,7 +4,7 @@ title: "Segurança Web, Progressive Enhancement, Interatividade e Acessibilidade
 status: accepted
 date: 2026-11-26
 superseded_by: null
-issues: [ACL-126, ACL-127]
+issues: [ACL-126, ACL-127, ACL-158, ACL-159]
 scope: [internal/web, web/static/js/app.js, web/static/css, web/templates]
 ---
 
@@ -29,6 +29,11 @@ O Agenda Clubber Lite é uma aplicação auto-hospedada sem etapa de build front
   - `RedirectTrailingSlash = false` no Gin: caminhos com barra final (ex.: `/healthz/`) respondem **404**, pois o redirect interno do Gin contornaria os cabeçalhos de segurança.
 - **IP do cliente:** configurado via `r.SetTrustedProxies(TRUSTED_PROXY_CIDRS)` e `r.RemoteIPHeaders = []string{"CF-Connecting-IP"}`. `TrustedPlatform` nunca é definido.
 - **Links externos de dados de usuário:** aceitam apenas `http`/`https` (`domain.TicketURLProblem` / `ticketHref`) e são renderizados com `rel="noopener noreferrer nofollow ugc"` e `target="_blank"`.
+- **Páginas jurídicas públicas (ACL-158):** `GET /privacidade` (Aviso de Privacidade) e `GET /termos` (Termos de Uso) respondem **200** sem sessão (e também com sessão), no layout `auth`, com os cabeçalhos e a CSP de sempre, sem barra final (`/privacidade/` é **404**) e como somente leitura (só `GET`; os demais métodos respondem como em qualquer página pública). O título termina com `· AGENDA CLUBBER`.
+  - **Fonte única do texto:** cada documento é um partial estático (`web/templates/partials/legal-privacidade.html`, `legal-termos.html`), incluído pela respectiva página e também pelo formulário de cadastro (ACL-159); o texto não é copiado para outro lugar, não vem de Markdown em runtime e não usa `template.HTML`. O partial não tem `style=`, `on*=` nem `<script>`.
+  - **Marcação:** tabelas reais (`thead`, `th scope="col"`, `aria-label`), e-mails como `mailto:`, links do próprio site relativos e o link externo da ANPD com `rel="noopener noreferrer nofollow"` e `target="_blank"`. Funciona sem JavaScript; a página não rola na horizontal no celular: o link longo do texto leva pontos de quebra (`<wbr>`) e a tabela fica num contêiner próprio (`.legal__table-wrap`), cujo estilo de rolagem depende do CSS.
+  - **Links:** o rodapé de toda página traz `privacidade` e `termos`; a página de login tem uma linha de texto com os dois links junto ao botão (sem caixa de aceite).
+  - **Aceite no cadastro (ACL-159, 2026-11-28):** em `/cadastro` os dois documentos aparecem por inteiro, um depois do outro (`Termos de Uso`, `Aviso de Privacidade`, cada um sob um `h2.legal__doc`), numa região com rolagem própria (`.terms-scroll`: `role="region"`, `tabindex="0"` para rolar pelo teclado, altura máxima de 24rem), seguida da caixa `aceite` (`required`, `value="1"`, desmarcada também num formulário recusado): "tenho 18 anos ou mais e li e aceito os Termos de Uso e o Aviso de Privacidade". O erro da caixa (`#erro-aceite`) vem depois dela. Isso substituiu a linha de texto com os dois links que o cadastro tinha desde o ACL-158. Sem JavaScript a caixa já vem habilitada e quem decide é o servidor (422 sem a marcação). Com JavaScript, o componente `termsAccept` a desabilita (`:disabled="locked"`) e mostra a dica `#aceite-hint` ("role o texto até o fim para liberar a caixa") até a região ser rolada até o fim (tolerância de `TERMS_TOLERANCE = 4` px, também quando o texto cabe sem rolar); depois a libera de vez, mesmo que a pessoa volte ao topo. O servidor nunca confia nisso: a regra do aceite é a do cadastro ([BDR-002](./BDR-002-account-lifecycle-and-auth-policy.md)).
 - **Arquivos estáticos:** `Assets` usa allowlist exata de caminhos embutidos (`web/embed.go`); `asset "path"` em template entra em pânico para nomes desconhecidos.
 
 ### 2. Progressive Enhancement (Sem JavaScript) e Contrato HTMX
@@ -48,7 +53,7 @@ O Agenda Clubber Lite é uma aplicação auto-hospedada sem etapa de build front
 - **Recuperação de travamento:** qualquer requisição que exceda **`HANG_WAIT` (8000 ms)** entrega a navegação ao link nativo da escolha mais recente (`location.replace` / `location.assign`).
 - **Histórico, transições e responsividade:** cada mês escolhido entra no histórico via `history.pushState`; `popstate` recarrega sem novo push validando `uf`/`cidade` contra os selects presentes (`offers`). Transições deslizantes (`startViewTransition`) são puladas se `#evento-sheet` estiver aberto ou se `prefers-reduced-motion: reduce` estiver ativo. Abaixo de **640px (`WIDE`)**, clicar no número do dia carrega a lista do dia em `#calendar-day`; a partir de 640px segue o link para `/eventos/dia`. Meses fora do intervalo representável por `dayOf` (anos `< 0100` ou `> 9999`) delegam ao link nativo.
 
-### 4. Os 10 Componentes `Alpine.data` (`web/static/js/app.js`)
+### 4. Os 11 Componentes `Alpine.data` (`web/static/js/app.js`)
 1. `shell`: controla a gaveta lateral móvel (`#menu-lateral`) abaixo de `1024px` (`DESKTOP`), alterna `:aria-expanded`, `:inert="mainInert"` no `<main>` e prende o foco `Tab`/`Shift+Tab` enquanto aberta.
 2. `phoneMask`: aplica máscara `(00) 0000-0000` / `(00) 00000-0000` preservando o cursor por dígito e removendo prefixo `+55` apenas em colagem/autofill.
 3. `passwordFields`: atualiza em tempo real o checklist de política de senha (alinhado a `auth.CheckPolicy`, Unicode-aware, sem tocar na regra `history` que pertence ao servidor) e o status de confirmação (`matchText`).
@@ -59,6 +64,7 @@ O Agenda Clubber Lite é uma aplicação auto-hospedada sem etapa de build front
 8. `moneyInput`: máscara BRL (dígitos interpretados como centavos até `R$ 99.999,99`) com `caretAfterRewrite` e sincronização com o checkbox `#free` (limpa e desabilita `#price`).
 9. `eventDynamic`: orquestra cascatas `state → city` e `style → substyle` via `refill`, exibição condicional de `#type_other`/`#style_other` (`Outros`), desativação de `#substyle` quando estilo é `Outros` e acionamento do painel `Analisar Data` com aviso de desatualização (`panelStale`).
 10. `calendarPage`: gerencia o calendário interativo descrito na seção 3.
+11. `termsAccept` (ACL-159): envolve a região `.terms-scroll` com os dois documentos e a caixa de aceite do cadastro; `locked`/`unlocked`, `check` (ligado a `@scroll` e ao `resize` da janela) e `destroy` (remove o listener). Mantém a caixa desabilitada e a dica visível até a região ser rolada até o fim, como descrito na seção 1.
 
 ### 5. Acessibilidade, Identidade Visual CircuitoNE e Allowlists de Avisos (`*Notices`)
 - **Acessibilidade:**
@@ -68,7 +74,7 @@ O Agenda Clubber Lite é uma aplicação auto-hospedada sem etapa de build front
   - Alvos interativos `>= 24px` (WCAG 2.5.8), `scroll-padding-top: 5rem` (WCAG 2.4.11) e desativação/encurtamento de animações sob `prefers-reduced-motion: reduce` (nenhuma animação acima de 5s).
 - **Identidade visual CircuitoNE (dark-only, `web/static/css/tokens.css`):**
   - Cores literais centralizadas em `tokens.css`: `--color-bg: #050506`, `--color-bg-elev: #0b0b0d`, `--color-surface: #101014`, `--color-foreground: #e8e8ea`, `--color-muted: #8a8a92`, `--color-accent: #ff2040`, `--color-accent-text: #ff7285`, `--color-ok: #35e06f`, `--color-warn: #ffcc33`, `--color-line: #23232a`, `--color-control: #6b6b75`, `--color-focus: #ffffff`.
-  - Fontes auto-hospedadas (`JetBrains Mono` para corpo, `Space Mono` para títulos/wordmark, pesos 400 e 700 apenas), cantos retos (`border-radius: 0`), grade CRT 40px, scanlines, microcopy de terminal (`$ `, `[erro]`, `[✕]`, `[→]`), wordmark `◢◤ AGENDA_CLUBBER` e rodapé `$ feito_por --dev=IgnisDev` + `contato: ignisdev@magalz.space`.
+  - Fontes auto-hospedadas (`JetBrains Mono` para corpo, `Space Mono` para títulos/wordmark, pesos 400 e 700 apenas), cantos retos (`border-radius: 0`), grade CRT 40px, microcopy de terminal (`$ `, `[erro]`, `[✕]`, `[→]`), wordmark `◢◤ AGENDA_CLUBBER` e rodapé `$ feito_por --dev=IgnisDev` + `contato: ignisdev@magalz.space`.
 - **Allowlists fixas de avisos (`?msg=`):** códigos de notificação após redirect só exibem texto se constarem nas tabelas fixas do servidor — `calendarNotices`, `eventNotices`, `adminNotices`, `manageAccountNotices`, `manageCollectiveNotices`, `collectiveNotices`, `collectivesNotices` e `perfilNotices` — nunca ecoando parâmetros desconhecidos da URL.
 
 ## Exceções e Casos de Borda
@@ -89,8 +95,11 @@ O Agenda Clubber Lite é uma aplicação auto-hospedada sem etapa de build front
   - `internal/web/layouts_test.go`: `TestAlpineAttributesNameRegisteredMembers`, `TestAppShellBindsMainInertOnMain`, `TestAppShellDerivesMainInertFromOpenAndBreakpoint`, `TestAppShellTrapsTabInsideTheDrawer`, `TestWordmarkContract`, `TestCheckAndRadioInputsMeetThe24pxTarget`
   - `internal/web/event_widgets_test.go`: `TestEwNoInlineScriptOrStyle`, `TestEwPostedNamesAreUnchanged`, `TestEwMarkup`, `TestEwDatePickerUsesTheCalendarGrid`, `TestEwDatePickerDates`, `TestEwTimeSpinnerKeepsCaret`, `TestEwMoneyInputKeepsCaret`, `TestEwNoThirdWidgetTouchesTheCaret`
   - `internal/web/event_dynamic_test.go`: `TestDynWrapsTheFormAndThePanel`, `TestDynMarkup`, `TestDynRefusedFormKeepsTheHooks`, `TestDynComponentMembers`, `TestDynScriptTalksToTheRoutes`, `TestDynRoutesAnswerTheScript`
-  - `internal/web/signup_ui_test.go`: `TestSignupUIMarkup`, `TestSignupUIScript`, `TestSignupSuggestionRedirect`
+  - `internal/web/signup_ui_test.go`: `TestSignupUIMarkup`, `TestSignupUIScript`, `TestSignupSuggestionRedirect`, `TestSignupPageHoldsBothDocumentsBeforeTheAcceptance`, `TestSignupAcceptanceBoxIsEnabledInTheServerHTML`, `TestSignupAcceptanceErrorComesAfterTheBox`, `TestTermsAcceptComponent`
+  - `internal/browsertest/browser_test.go` (build tag `browser`): `TestBrowserSignupAcceptanceUnlocksAtTheEndOfTheText`
   - `internal/web/routes_options_test.go`: `TestOptionsCities`, `TestOptionsSubstyles`, `TestOptionsFragment`, `TestOptionsFormListsAreTheServedLists`
+- **Páginas jurídicas públicas (`internal/web`):**
+  - `internal/web/routes_legal_test.go`: `TestLegalPagesArePublic`, `TestLegalPagesHoldTheWholeText`, `TestLegalPagesDoNotAcceptOtherWaysIn`, `TestLegalPagesAreOpenToASignedInPerson`, `TestFooterLinksToTheLegalPages`, `TestLoginAndSignupPagesLinkBothDocuments`, `TestLegalPartialsHaveNoInlineStyleOrHandlers`, `TestLegalPagesLinkTheRegulatorSafely`
 - **Concorrência do calendário e allowlists de avisos (`internal/web`):**
   - `internal/web/calendar_ui_test.go`: `TestCuiSheetSitsOutsideTheMonthWithOnlyTheCloseButtonInTheBar`, `TestCuiMonthSwapsIntoAStableSlot`, `TestCuiChipsStayPlainLinks`, `TestCuiFilterButtonStaysForThePlainForm`, `TestCuiAlpineAttributesNameMembersOfCalendarPage`, `TestCuiEveryKindOfRequestNamesASourceOfItsOwn`, `TestCuiMonthChangesAreBuiltFromTheNewestAddress`, `TestCuiRequestsOfAKindRunOneAtATimeAndTheNewestWins`, `TestCuiSlideAndFocusAreSettledWhenTheAnswerComes`, `TestCuiScriptHandlesTheKeysAndTheBreakpoints`, `TestCuiNoInlineScriptOrStyle`, `TestCuiCityOfTheOldStateIsDropped`, `TestCuiPopStateTakesOnlyValuesThePageOffers`, `TestCuiSheetIsCheckedAtSwapTimeNotAtRequestTime`, `TestCuiAddMonthsReturnsNullForAnUnbuildableDay`, `TestCuiMonthBarHandsAnInvalidMonthToThePlainLink`
   - `internal/web/routes_calendar_test.go`: `TestCalendarNotice`
@@ -100,4 +109,4 @@ O Agenda Clubber Lite é uma aplicação auto-hospedada sem etapa de build front
   - `internal/web/routes_collective_test.go`: `TestColetivoNoticeCodes`
   - `internal/web/routes_collectives_test.go`: `TestColetivosMessageCodes`
   - `internal/web/routes_profile_test.go`: `TestProfileNoticesComeFromTheFixedTable`
-- **Cobertura BDD / UAT:** `@BDD-06-01` a `@BDD-06-11`, `UAT-S0-01` a `UAT-S0-08`, `UAT-S11-01` a `UAT-S11-05`.
+- **Cobertura BDD / UAT:** `@BDD-06-01` a `@BDD-06-12` e `@BDD-01-20` (caixa de aceite), `UAT-S0-01` a `UAT-S0-08`, `UAT-S11-01` a `UAT-S11-05`.

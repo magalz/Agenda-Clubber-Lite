@@ -28,6 +28,8 @@
   const SUGGEST_DELAY = 250;
   const SUGGEST_MIN = 2;
   const SUGGEST_URL = '/coletivos/sugestoes';
+  // Pixels short of the bottom that still count as read to the end of the terms (zoom and fractional heights).
+  const TERMS_TOLERANCE = 4;
 
   const HINT_NEW =
     'nome novo: quem cria um coletivo novo entra como administrador (master). para entrar como membro, escolha um já cadastrado na lista';
@@ -453,6 +455,36 @@
         }
       },
     }));
+
+    // The sign-up page's legal text (pages/auth/cadastro.html): on the element that wraps the scroll region
+    // (.terms-scroll) and the acceptance box. The box starts disabled and the hint shows; once the person has scrolled
+    // the region to its end (or the text fits without scrolling) the box is enabled and stays so. The served HTML
+    // never disables it, so without the script the server's rule decides.
+    Alpine.data('termsAccept', () => {
+      let region;
+      let onResize;
+
+      return {
+        unlocked: false,
+        get locked() {
+          return !this.unlocked;
+        },
+        init() {
+          region = this.$root.querySelector('.terms-scroll');
+          onResize = () => this.check();
+          window.addEventListener('resize', onResize);
+          this.check();
+        },
+        destroy() {
+          window.removeEventListener('resize', onResize);
+        },
+        check() {
+          if (this.unlocked) return;
+          if (region.scrollHeight - region.scrollTop - region.clientHeight > TERMS_TOLERANCE) return;
+          this.unlocked = true;
+        },
+      };
+    });
 
     // The password partial (partials/password-fields.html): ticks the checklist while the person types and says
     // whether the two passwords match. The "history" rule is never touched, only the server can check it.

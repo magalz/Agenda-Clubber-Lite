@@ -164,7 +164,7 @@ func (a *App) manageAccountsRender(c *gin.Context, u domain.User, status int, no
 	row := func(v domain.User, blockForm bool) manageAccountRow {
 		r := manageAccountRow{UserID: v.ID, Name: v.Name, Meta: v.Email, Admin: v.IsAdmin}
 		if v.Phone != "" {
-			r.Meta += " · " + v.Phone
+			r.Meta += " · " + fmtPhone(v.Phone)
 			if v.PhoneIsWhatsApp {
 				r.Meta += " (WhatsApp)"
 			}

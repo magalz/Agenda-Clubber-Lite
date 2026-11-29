@@ -293,6 +293,10 @@ func TestSeedDevCreatesTheSampleData(t *testing.T) {
 		if u.Name == "" || u.Phone == "" {
 			t.Errorf("%s: name = %q, phone = %q; want both set", tc.local, u.Name, u.Phone)
 		}
+		wantWithin(t, tc.local+" TermsAcceptedAt", u.TermsAcceptedAt, before, after)
+		if u.TermsVersion != domain.CurrentTermsVersion {
+			t.Errorf("%s: TermsVersion = %q, want %q", tc.local, u.TermsVersion, domain.CurrentTermsVersion)
+		}
 		if ok, err := auth.VerifyPassword(u.PasswordHash, seedPassword); tc.local != "senha-vencida" && (err != nil || !ok) {
 			t.Errorf("%s: VerifyPassword(stored hash, the seed password) = %v, %v; want true", tc.local, ok, err)
 		}

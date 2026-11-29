@@ -171,6 +171,35 @@ func RunAuditEntries(t *testing.T, newStore NewStore) {
 				wantIDsBy(t, fmt.Sprintf("List(%d)", tc.limit), auditID, e.auditList(tc.limit), tc.want...)
 			}
 		}},
+		{"DeleteBefore deletes the entries older than the cutoff, keeps the one at it and the newer ones, and counts them", func(t *testing.T, e env) {
+			cutoff := at(10 * time.Hour)
+			atTime := func(when time.Time) func(*domain.AuditEntry) { return func(a *domain.AuditEntry) { a.At = when } }
+			e.auditEntry(atTime(cutoff.Add(-time.Millisecond)))
+			e.auditEntry(atTime(cutoff.Add(-48 * time.Hour)))
+			atCutoff := e.auditEntry(atTime(cutoff))
+			newer := e.auditEntry(atTime(cutoff.Add(time.Millisecond)))
+			newest := e.auditEntry(atTime(cutoff.Add(time.Hour)))
+
+			n, err := e.r.AuditEntries.DeleteBefore(e.ctx, cutoff)
+			noErr(t, "DeleteBefore", err)
+			if n != 2 {
+				t.Errorf("DeleteBefore = %d, want 2", n)
+			}
+			wantIDsBy(t, "List after DeleteBefore", auditID, e.auditList(domain.ListLimitMax), newest, newer, atCutoff)
+
+			n, err = e.r.AuditEntries.DeleteBefore(e.ctx, cutoff)
+			noErr(t, "DeleteBefore again", err)
+			if n != 0 {
+				t.Errorf("DeleteBefore the second time = %d, want 0", n)
+			}
+		}},
+		{"DeleteBefore of an empty store returns 0", func(t *testing.T, e env) {
+			n, err := e.r.AuditEntries.DeleteBefore(e.ctx, at(time.Hour))
+			noErr(t, "DeleteBefore", err)
+			if n != 0 {
+				t.Errorf("DeleteBefore = %d, want 0", n)
+			}
+		}},
 		{"Deleting a user or a collective leaves the entries as they were", func(t *testing.T, e env) {
 			u := e.user("ana")
 			c := e.collective("Bloco Luz", coletivo, cApproved)

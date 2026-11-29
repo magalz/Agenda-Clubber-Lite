@@ -3,6 +3,7 @@ package mail
 import (
 	"html"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -99,19 +100,12 @@ func renderCases() []renderCase {
 			absent:  []string{"vale por"}, // the forgot-password page does not expire
 		},
 		{
-			name: "admin new signup",
-			tmpl: TemplateAdminNewSignup,
-			data: AdminNewSignupData{
-				UserName:        "Ana Souza",
-				UserEmail:       "ana@example.com",
-				UserPhone:       "+55 85 99999-0000",
-				PhoneIsWhatsApp: true,
-				Collectives:     []SignupCollective{{Name: "Maré Alta", Kind: "Coletivo", Role: "Administrador", New: true}},
-				AdminLink:       linkAdmin,
-			},
-			subject: "Novo cadastro para aprovar: Ana Souza",
+			name:    "admin new signup",
+			tmpl:    TemplateAdminNewSignup,
+			data:    AdminNewSignupData{AdminLink: linkAdmin},
+			subject: "Novo cadastro para analisar",
 			links:   []string{linkAdmin},
-			phrases: []string{"Ana Souza", "ana@example.com", "+55 85 99999-0000", "Maré Alta"},
+			phrases: []string{"novo cadastro"},
 		},
 		{
 			name:    "password reset",
@@ -415,13 +409,6 @@ func TestRenderEscapesUserText(t *testing.T) {
 		{"email change notice", TemplateEmailChangeNotice, EmailChangeNoticeData{Name: xssName, NewEmail: xssName}, false},
 		{"existing account", TemplateExistingAccount, ExistingAccountData{Name: xssName, LoginLink: linkLogin, ForgotPasswordLink: linkForgot}, false},
 		{"password reset", TemplatePasswordReset, PasswordResetData{Name: xssName, Link: linkReset}, false},
-		{"admin new signup", TemplateAdminNewSignup, AdminNewSignupData{
-			UserName:    xssName,
-			UserEmail:   xssName,
-			UserPhone:   xssName,
-			Collectives: []SignupCollective{{Name: xssName, Kind: xssName, Role: xssName, New: true}},
-			AdminLink:   linkAdmin,
-		}, true},
 		{"decision", TemplateDecision, DecisionData{
 			Name: xssName,
 			Items: []DecisionItem{
@@ -475,9 +462,6 @@ func TestRenderSubjectStaysOnOneLine(t *testing.T) {
 		data   any
 		prefix string
 	}{
-		{"admin new signup", TemplateAdminNewSignup,
-			AdminNewSignupData{UserName: "Ana" + injected, AdminLink: linkAdmin},
-			"Novo cadastro para aprovar: Ana"},
 		{"owner join request", TemplateOwnerJoinRequest,
 			OwnerJoinRequestData{CollectiveName: "Maré" + injected, UserName: "Ana", Role: "Membro", Link: linkOwnerRequests},
 			"Novo pedido para entrar em Maré"},
@@ -618,66 +602,27 @@ func TestRenderEscapesMarkupInNamesAndReasons(t *testing.T) {
 	}
 }
 
-func TestRenderAdminNewSignupListsEachCollective(t *testing.T) {
-	data := AdminNewSignupData{
-		UserName:        "Ana Souza",
-		UserEmail:       "ana@example.com",
-		UserPhone:       "+55 85 99999-0000",
-		PhoneIsWhatsApp: true,
-		Collectives: []SignupCollective{
-			{Name: "Maré Alta", Kind: "Coletivo", Role: "Administrador", New: true},
-			{Name: "Sol Nascente", Kind: "Produtora", Role: "Membro", New: false},
-		},
-		AdminLink: linkAdmin,
-	}
-	_, text, htmlBody, err := Render(TemplateAdminNewSignup, data)
+func TestRenderAdminNewSignupCarriesNoPersonalData(t *testing.T) {
+	subject, text, htmlBody, err := Render(TemplateAdminNewSignup, AdminNewSignupData{AdminLink: linkAdmin})
 	if err != nil {
 		t.Fatalf("Render: %v", err)
 	}
-
-	// Each collective has a line of its own in the text and a row of its own in the HTML.
-	rowOf := func(body, sep, name string) string {
-		for _, chunk := range strings.Split(body, sep) {
-			if strings.Contains(chunk, name) {
-				return chunk
+	if subject != "Novo cadastro para analisar" {
+		t.Errorf("subject = %q", subject)
+	}
+	for part, body := range map[string]string{"text": text, "html": htmlBody} {
+		if !strings.Contains(body, linkAdmin) {
+			t.Errorf("%s lacks the admin link:\n%s", part, body)
+		}
+		for _, banned := range []string{"Nome", "E-mail:", "Telefone", "WhatsApp", "Coletivos e produtoras"} {
+			if strings.Contains(body, banned) {
+				t.Errorf("%s still has the %q label:\n%s", part, banned, body)
 			}
 		}
-		t.Fatalf("no %q segment mentions %q", sep, name)
-		return ""
 	}
-	for _, view := range []struct{ name, body, sep string }{{"text", text, "\n"}, {"html", htmlBody, "</tr>"}} {
-		fresh := rowOf(view.body, view.sep, "Maré Alta")
-		for _, want := range []string{"Coletivo", "Administrador", "novo"} {
-			if !strings.Contains(strings.ToLower(fresh), strings.ToLower(want)) {
-				t.Errorf("%s: the new collective's entry lacks %q: %q", view.name, want, fresh)
-			}
-		}
-		known := rowOf(view.body, view.sep, "Sol Nascente")
-		for _, want := range []string{"Produtora", "Membro"} {
-			if !strings.Contains(known, want) {
-				t.Errorf("%s: the existing collective's entry lacks %q: %q", view.name, want, known)
-			}
-		}
-		if strings.Contains(strings.ToLower(known), "novo") {
-			t.Errorf("%s: the existing collective is marked as new: %q", view.name, known)
-		}
-	}
-	if !strings.Contains(text, "WhatsApp") {
-		t.Errorf("text does not say the phone is a WhatsApp number:\n%s", text)
-	}
-
-	data.PhoneIsWhatsApp = false
-	_, text, _, err = Render(TemplateAdminNewSignup, data)
-	if err != nil {
-		t.Fatalf("Render: %v", err)
-	}
-	if strings.Contains(text, "WhatsApp") {
-		t.Errorf("text mentions WhatsApp for a plain phone number:\n%s", text)
-	}
-
-	data.Collectives = nil
-	if _, _, _, err := Render(TemplateAdminNewSignup, data); err != nil {
-		t.Errorf("Render without collectives: %v", err)
+	// The data structure itself holds nothing but the link.
+	if n := reflect.TypeOf(AdminNewSignupData{}).NumField(); n != 1 {
+		t.Errorf("AdminNewSignupData has %d fields, want only AdminLink", n)
 	}
 }
 

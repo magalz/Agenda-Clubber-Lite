@@ -31,6 +31,7 @@ func signupInput() SignupInput {
 		CollectiveKind:  domain.CollectiveKindColetivo,
 		CollectiveName:  "Noite Verde",
 		Role:            domain.RoleOwner,
+		AcceptTerms:     true,
 	}
 }
 
@@ -149,6 +150,9 @@ func TestSignupNewCollectiveAsOwner(t *testing.T) {
 	}
 	if u.Status != domain.UserStatusPendingEmail || u.IsAdmin || u.EmailVerifiedAt != nil || u.ApprovedAt != nil {
 		t.Errorf("user status %q admin %v verified %v approved %v, want pending_email and nothing granted", u.Status, u.IsAdmin, u.EmailVerifiedAt, u.ApprovedAt)
+	}
+	if u.TermsAcceptedAt == nil || !u.TermsAcceptedAt.Equal(testNow) || u.TermsVersion != domain.CurrentTermsVersion {
+		t.Errorf("terms = %v %q, want %v %q", u.TermsAcceptedAt, u.TermsVersion, testNow, domain.CurrentTermsVersion)
 	}
 	if ok, err := auth.VerifyPassword(u.PasswordHash, in.Password); err != nil || !ok {
 		t.Errorf("stored hash does not verify the password: ok %v, err %v", ok, err)
@@ -405,6 +409,9 @@ func TestSignupExistingEmail(t *testing.T) {
 	if err != nil {
 		t.Fatalf("user: %v", err)
 	}
+	if got.TermsAcceptedAt != nil || got.TermsVersion != "" {
+		t.Errorf("the registered account got a terms record: %v %q", got.TermsAcceptedAt, got.TermsVersion)
+	}
 	if got.ID != existing.ID || got.Name != existing.Name || got.Status != domain.UserStatusActive || got.PasswordHash != existing.PasswordHash {
 		t.Errorf("the registered account changed: %+v", got)
 	}
@@ -466,7 +473,7 @@ func TestSignupFieldValidation(t *testing.T) {
 		{"collective name without a comparable key", func(in *SignupInput) { in.CollectiveName = "\u0301\u0301" }, []string{"collective"}, nil},
 		{"every field at once", func(in *SignupInput) {
 			*in = SignupInput{Email: "x", Phone: "1", Password: "a", PasswordConfirm: "b"}
-		}, []string{"name", "email", "phone", "password", "password_confirm", "collective_kind", "collective", "role"}, nil},
+		}, []string{"name", "email", "phone", "password", "password_confirm", "collective_kind", "collective", "role", "aceite"}, nil},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -842,4 +849,30 @@ func TestValidateSignup(t *testing.T) {
 	in.PasswordConfirm = "other"
 	fe := signupFieldErrors(t, ValidateSignup(in))
 	signupAssertKeys(t, fe, "name", "email", "password_confirm")
+}
+
+func TestSignupRequiresTerms(t *testing.T) {
+	in := signupInput()
+	in.AcceptTerms = false
+
+	fe := signupFieldErrors(t, ValidateSignup(in))
+	signupAssertKeys(t, fe, "aceite")
+	if want := "marque a caixa para aceitar os Termos de Uso e o Aviso de Privacidade"; fe["aceite"] != want {
+		t.Errorf("aceite message = %q, want %q", fe["aceite"], want)
+	}
+
+	// The same refusal from Signup, for a new and for a registered address,
+	// and nothing is written or sent.
+	s := newTestStore(t)
+	insertActiveUser(t, s, "taken@example.com")
+	for _, email := range []string{in.Email, "taken@example.com"} {
+		in.Email = email
+		signupAssertKeys(t, signupFieldErrors(t, Signup(t.Context(), s, signupOrigin, testNow, in)), "aceite")
+	}
+	if msgs := signupOutbox(t, s); len(msgs) != 0 {
+		t.Errorf("outbox holds %d messages, want none", len(msgs))
+	}
+	if _, err := s.Repos().Users.ByEmail(t.Context(), "ana@example.com"); !errors.Is(err, domain.ErrNotFound) {
+		t.Errorf("user created without the acceptance: err %v", err)
+	}
 }
