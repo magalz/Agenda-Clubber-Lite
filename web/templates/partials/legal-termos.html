@@ -35,7 +35,7 @@
 <h3>Confirmação do e-mail</h3>
 <p>Enviamos um link de confirmação para o e-mail informado. Ele vale por 24 horas e só funciona uma vez. Você pode pedir um novo link. O cadastro que não for confirmado em 7 dias é apagado automaticamente, junto com o coletivo novo que você tenha pedido para criar.</p>
 <h3>Aprovação</h3>
-<p>Depois da confirmação, o cadastro vai para o Admin. Enquanto ele não decide, você não consegue entrar. Não há prazo definido para a decisão, e você a recebe por e-mail.</p>
+<p>Depois da confirmação, o cadastro vai para o Admin. Enquanto ele não decide, você não consegue entrar. O Admin não tem obrigação de aprovar o cadastro nem de decidir em um prazo. O cadastro que ficar 30 dias sem decisão é apagado automaticamente, e você pode se cadastrar de novo. Quando há decisão, você a recebe por e-mail.</p>
 <p>A aprovação fica a critério do Admin. A Agenda Clubber é uma comunidade fechada, e fazer o cadastro não dá direito à conta. O Admin pode usar o e-mail ou o telefone do cadastro para confirmar as informações.</p>
 <h3>Recusa</h3>
 <p>O Admin pode recusar um cadastro, por exemplo, quando:</p>
@@ -52,12 +52,12 @@
   <li><strong>Dados verdadeiros.</strong> Informe dados verdadeiros e mantenha nome, telefone e e-mail atualizados em "Editar Perfil". As decisões sobre a sua conta e os seus pedidos chegam pelo e-mail da conta.</li>
   <li><strong>Uma conta por pessoa.</strong> A conta é pessoal. Não empreste a conta nem divida a senha, nem com pessoas do seu coletivo: cada pessoa faz o próprio cadastro.</li>
   <li><strong>Senha.</strong> Ela precisa ter de 8 a 128 caracteres, com letra maiúscula, letra minúscula, número e símbolo, ser diferente do seu e-mail e não repetir as 2 últimas senhas.</li>
-  <li><strong>Troca a cada 90 dias.</strong> A senha vence a cada 90 dias. Nos últimos 7 dias, o site e um e-mail avisam você. Com a senha vencida, você ainda entra, mas só volta a usar o site depois de trocá-la.</li>
+  <li><strong>Troca a cada 90 dias.</strong> A senha vence a cada 90 dias. Nos últimos 7 dias, o site e um e-mail avisam você. Com a senha vencida, você ainda entra, mas só volta a usar o site depois de trocá-la. Se você não trocar a senha, a conta é apagada 12 meses depois de ela vencer (veja a seção 14).</li>
   <li><strong>Sessões.</strong> A sessão termina quando você sai, depois de 7 dias sem uso ou 30 dias depois do login. Em aparelho que não é só seu, saia da conta ao terminar. Trocar a senha encerra as outras sessões abertas.</li>
   <li><strong>Aviso de uso indevido.</strong> Se desconfiar que outra pessoa usou a sua conta ou descobriu a sua senha, troque a senha e avise <a href="mailto:ignisdev@magalz.space">ignisdev@magalz.space</a>. O que for feito com a sua conta é tratado como feito por você, até você nos avisar.</li>
   <li><strong>Aviso de problemas.</strong> Avise também se encontrar uma falha de segurança ou um conteúdo que descumpra estes termos.</li>
 </ul>
-<p>O sistema protege o login: depois de 5 senhas erradas vindas de um mesmo endereço IP, em qualquer conta, aquele endereço fica bloqueado até completar 15 minutos contados da primeira senha errada. O bloqueio vale para entrar, para trocar a senha e para pedir a troca de e-mail, e alcança todas as pessoas que usam a mesma rede (no IPv6, todo o bloco /64). Nenhuma conta é bloqueada por senhas erradas. Há também limite de tentativas no login, no cadastro, nos pedidos de e-mail, na troca de senha e nos pedidos feitos em "Meus Coletivos". Quem passa do limite precisa esperar para tentar de novo.</p>
+<p>O sistema protege o login: depois de 5 tentativas de login erradas (e-mail ou senha) vindas de um mesmo endereço IP, em qualquer conta, aquele endereço fica bloqueado até completar 15 minutos contados da primeira tentativa errada. A senha atual errada na troca de senha e na troca de e-mail também conta. O bloqueio vale para entrar, para trocar a senha e para pedir a troca de e-mail, e alcança todas as pessoas que usam a mesma rede (no IPv6, todo o bloco /64). Nenhuma conta é bloqueada por tentativas erradas. Há também limite de tentativas no login, no cadastro, nos pedidos de e-mail, na troca de senha, nos pedidos feitos em "Meus Coletivos" e na mudança de nome de coletivo. Quem passa do limite precisa esperar para tentar de novo.</p>
 <h2>5. Coletivos, produtoras e papéis</h2>
 <p>Na Agenda Clubber, quem publica eventos são os coletivos e as produtoras. Nestes termos, "coletivo" vale para os dois.</p>
 <h3>Criar um coletivo</h3>
@@ -147,10 +147,10 @@
 <ul class="legal__list">
   <li><strong>Recusa de cadastro, de coletivo novo ou de pedido de entrada:</strong> por e-mail, com o motivo, se quem decidiu escreveu um.</li>
   <li><strong>Bloqueio de eventos e congelamento:</strong> por avisos que os Administradores do coletivo veem no site: na página do coletivo e, no caso do bloqueio de eventos, também na página de cada evento dele e em "Meus Eventos". O sistema não envia e-mail.</li>
-  <li><strong>Bloqueio da conta:</strong> ao tentar entrar, você vê o aviso de que a conta está desativada, com o nosso e-mail de contato. O sistema não envia e-mail.</li>
+  <li><strong>Bloqueio da conta:</strong> por e-mail, que avisa que a conta foi bloqueada e que você pode escrever para <a href="mailto:ignisdev@magalz.space">ignisdev@magalz.space</a>. Esse e-mail não traz o motivo. Ao tentar entrar, você também vê o aviso de que a conta está desativada, com o nosso e-mail de contato.</li>
   <li><strong>Edição ou exclusão de evento pelo Admin:</strong> o sistema não envia aviso automático.</li>
 </ul>
-<p>Bloqueios, congelamentos e recusas ficam registrados no histórico de decisões, com o motivo, quando quem decidiu escreve um. Toda exclusão de evento também fica registrada, e a edição de um evento pelo Admin fica registrada quando ele não é Administrador daquele coletivo. Só o Admin vê o histórico.</p>
+<p>Bloqueios, congelamentos e recusas ficam registrados no histórico de decisões, com o motivo, quando quem decidiu escreve um. Toda exclusão de evento também fica registrada, e a edição de um evento pelo Admin fica registrada quando ele não é Administrador daquele coletivo. Só o Admin vê o histórico. Cada entrada do histórico é apagada 12 meses depois da data dela.</p>
 <p>Para falar sobre uma medida, escreva para <a href="mailto:ignisdev@magalz.space">ignisdev@magalz.space</a>.</p>
 <p><strong>Denúncias.</strong> Se você encontrar na Agenda Clubber um conteúdo ilegal ou que viole um direito seu, escreva para <a href="mailto:ignisdev@magalz.space">ignisdev@magalz.space</a>, dizendo qual é o evento e por quê. Vamos analisar o pedido.</p>
 <h2>9. A Agenda Clubber é um calendário, não a organizadora</h2>
@@ -164,7 +164,7 @@
 <p><strong>O que é seu.</strong> O que o seu coletivo publica continua sendo de vocês. Ao publicar, vocês dão à IgnisDev uma licença gratuita e não exclusiva para guardar, reproduzir e mostrar esse conteúdo dentro da Agenda Clubber, às pessoas com conta aprovada, enquanto ele estiver publicado. A licença acaba quando o evento é excluído. Depois disso, podem restar por tempo limitado as cópias de segurança e, no histórico de decisões, o registro da exclusão, como explica o Aviso de Privacidade.</p>
 <p><strong>O que é dos outros.</strong> O conteúdo publicado por outros coletivos continua sendo deles. Estes termos não dão a você licença sobre ele.</p>
 <h2>11. E-mails do serviço</h2>
-<p>Enviamos só e-mails ligados à sua conta e aos seus coletivos, pelo endereço <a href="mailto:ignisdev@magalz.space">ignisdev@magalz.space</a>: confirmação de e-mail, redefinição de senha, decisões sobre o seu cadastro e os seus pedidos, aviso de pedidos que esperam a sua decisão (se você é Administrador), aviso de troca de e-mail e lembrete de senha perto de vencer. A lista completa está no Aviso de Privacidade.</p>
+<p>Enviamos só e-mails ligados à sua conta e aos seus coletivos, pelo endereço <a href="mailto:ignisdev@magalz.space">ignisdev@magalz.space</a>: confirmação de e-mail, redefinição de senha, decisões sobre o seu cadastro e os seus pedidos, aviso de pedidos que esperam a sua decisão (se você é Administrador), aviso de troca de e-mail, aviso de que a sua conta foi bloqueada, lembrete de senha perto de vencer e aviso, antes da exclusão, de que a conta será apagada por falta de uso. A lista completa está no Aviso de Privacidade.</p>
 <p>Não enviamos boletins nem propaganda. Como esses e-mails fazem parte do funcionamento da conta, não há como desativá-los enquanto a conta existir.</p>
 <h2>12. Serviço gratuito, disponibilidade e mudanças</h2>
 <p>O uso da Agenda Clubber é gratuito, e não há plano de cobrar. Não há anúncios.</p>
@@ -188,12 +188,15 @@
 <p>O Admin pode bloquear uma conta ativa pelos motivos da seção 8, ou quando houver sinal de que ela foi invadida. Com a conta bloqueada:</p>
 <ul class="legal__list">
   <li>você não consegue entrar nem redefinir a senha, e as sessões abertas são encerradas;</li>
-  <li>os seus dados, os seus coletivos e os seus pedidos ficam como estavam;</li>
+  <li>você recebe um e-mail que avisa que a conta foi bloqueada e que você pode escrever para <a href="mailto:ignisdev@magalz.space">ignisdev@magalz.space</a> (ele não traz o motivo do bloqueio);</li>
+  <li>os seus dados, os seus coletivos e os seus pedidos ficam como estavam até a conta ser apagada, 12 meses depois do bloqueio (o Aviso de Privacidade explica o que é apagado e o que continua);</li>
   <li>os eventos já publicados continuam no calendário.</li>
 </ul>
-<p>O Admin pode desbloquear a conta, e ela volta a funcionar como antes. Em caso de descumprimento grave ou repetido, o bloqueio pode ser definitivo. Mesmo com a conta bloqueada, você pode pedir a exclusão dela por e-mail.</p>
+<p>O Admin pode desbloquear a conta antes de ela ser apagada, e ela volta a funcionar como antes. Em caso de descumprimento grave ou repetido, o Admin pode manter a conta bloqueada até ela ser apagada. Mesmo com a conta bloqueada, você pode pedir a exclusão dela por e-mail, sem esperar os 12 meses.</p>
+<h3>Conta sem uso</h3>
+<p>A conta cuja senha venceu e não foi trocada é apagada automaticamente 12 meses depois de a senha vencer. Antes da exclusão, enviamos um e-mail de aviso.</p>
 <h3>Se você quiser sair</h3>
-<p>Você pode parar de usar a Agenda Clubber quando quiser. Para apagar a conta, escreva para <a href="mailto:ignisdev@magalz.space">ignisdev@magalz.space</a>, de preferência a partir do e-mail da conta. O Aviso de Privacidade explica o que é apagado e o que continua. Em resumo: os eventos que você criou pertencem ao coletivo e seguem no calendário, e as entradas do histórico de decisões em que você aparece continuam, com o seu nome.</p>
+<p>Você pode parar de usar a Agenda Clubber quando quiser. Para apagar a conta, escreva para <a href="mailto:ignisdev@magalz.space">ignisdev@magalz.space</a>, de preferência a partir do e-mail da conta. O Aviso de Privacidade explica o que é apagado e o que continua. Em resumo: os eventos que você criou pertencem ao coletivo e seguem no calendário, e as entradas do histórico de decisões em que você aparece continuam, com o seu nome, até completarem 12 meses da data de cada uma.</p>
 <p>Se você é o único Administrador de um coletivo, promova outra pessoa antes de pedir a exclusão. Sem Administrador, ninguém do coletivo consegue criar, editar ou excluir os eventos dele.</p>
 <h3>Depois do fim da conta</h3>
 <p>O que estes termos dizem sobre conteúdo publicado, propriedade intelectual, responsabilidade, lei e foro continua valendo depois que a conta termina, no que ainda fizer sentido.</p>

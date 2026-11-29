@@ -33,11 +33,11 @@
 <ul class="legal__list">
   <li><strong>Aceite no cadastro:</strong> a data e a hora em que você enviou o cadastro com a caixa de aceite marcada (aceite dos Termos de Uso, com a declaração de que tem 18 anos ou mais e de que leu este aviso) e a versão dos documentos que valia naquele momento.</li>
   <li><strong>Situação da conta:</strong> se o e-mail foi confirmado, se a conta foi aprovada, por quem e quando, e a data da última troca de senha.</li>
-  <li><strong>Sessões:</strong> a cada login guardamos um registro com a data de início, a data do último uso e a identificação do navegador (o texto "user-agent" que o navegador envia).</li>
-  <li><strong>Segurança do login:</strong> quantas senhas erradas vieram de cada endereço IP, em qualquer conta, nos 15 minutos que começam na primeira senha errada. Quando chegam a 5, o endereço fica bloqueado até esses 15 minutos terminarem. Essa contagem fica só na memória do servidor: não vai para o banco de dados, não é gravada na conta de ninguém e se perde quando o servidor reinicia.</li>
+  <li><strong>Sessões:</strong> a cada login guardamos um registro com a data de início e a data do último uso.</li>
+  <li><strong>Segurança do login:</strong> quantas tentativas de login erradas (e-mail ou senha) vieram de cada endereço IP, em qualquer conta e também quando o e-mail digitado não tem conta, nos 15 minutos que começam na primeira tentativa errada. A senha atual errada na troca de senha e na troca de e-mail também conta. Quando chegam a 5, o endereço fica bloqueado até esses 15 minutos terminarem. Essa contagem fica só na memória do servidor: não vai para o banco de dados, não é gravada na conta de ninguém e se perde quando o servidor reinicia.</li>
   <li><strong>Registros de acesso:</strong> a cada requisição ao site (página, arquivo ou envio de formulário), o servidor anota a data e a hora, o endereço IP, o caminho, o tipo de requisição, o resultado e o tempo de resposta. Essa linha não diz qual conta fez o acesso. Quando acontece um erro, o servidor anota também uma linha de erro, que pode trazer o identificador interno da conta, do evento ou do coletivo envolvidos. Esses registros não guardam senhas, cookies, o que você digita nos formulários nem os códigos dos links enviados por e-mail.</li>
-  <li><strong>Limite de tentativas:</strong> contadores temporários por endereço IP, por e-mail (o e-mail entra como um código embaralhado, um "hash") e, para quem já está conectado, pelo identificador interno da conta (na troca de senha e nos pedidos sobre coletivos). Eles ficam só na memória do servidor, por pouco tempo, e não vão para o banco de dados.</li>
-  <li><strong>Histórico de decisões:</strong> aprovações, recusas, bloqueios e desbloqueios de conta, bloqueios de eventos e congelamentos de coletivo (e o fim deles), pedidos de entrada e de coletivo novo feitos em "Meus Coletivos", mudanças de papel, mudança de nome de coletivo, exclusão de eventos e edição de evento pelo Admin (quando ele não é Administrador daquele coletivo) ficam registrados com a data, o nome de quem agiu, o nome da pessoa e do coletivo envolvidos como eram naquela data, os identificadores internos e, se houver, o motivo escrito. Se você mudar de nome depois, as entradas antigas continuam com o nome anterior. O motivo é um texto livre e traz o que a pessoa que decidiu escreveu. O histórico não tem campo de e-mail nem de telefone.</li>
+  <li><strong>Limite de tentativas:</strong> contadores temporários por endereço IP, por e-mail (o e-mail entra como um código embaralhado, um "hash") e, para quem já está conectado, pelo identificador interno da conta (na troca de senha, nos pedidos de entrada em coletivo, nos pedidos de coletivo novo e na mudança de nome de coletivo). Eles ficam só na memória do servidor, por pouco tempo, e não vão para o banco de dados.</li>
+  <li><strong>Histórico de decisões:</strong> aprovações, recusas, bloqueios e desbloqueios de conta, bloqueios de eventos e congelamentos de coletivo (e o fim deles), pedidos de entrada e de coletivo novo feitos em "Meus Coletivos", mudanças de papel, mudança de nome de coletivo, exclusão de eventos e edição de evento pelo Admin (quando ele não é Administrador daquele coletivo) ficam registrados com a data, o nome de quem agiu, o nome da pessoa e do coletivo envolvidos como eram naquela data, os identificadores internos, um detalhe curto e o motivo escrito, quando houver. O detalhe é escrito pelo sistema e pode ser o papel pedido, o nome antigo e o novo de um coletivo que mudou de nome, o que foi bloqueado, congelado ou liberado em um coletivo, ou o nome e a data de início de um evento. Se você mudar de nome depois, as entradas antigas continuam com o nome anterior. O motivo é um texto livre e traz o que a pessoa que decidiu escreveu; a tela onde ele é escrito orienta a não incluir dados pessoais. O histórico não tem campo de e-mail nem de telefone. Cada entrada é apagada quando completa 12 meses da data dela.</li>
   <li><strong>Fila de e-mails:</strong> cada e-mail que o sistema envia fica guardado com o destinatário, o assunto e o texto.</li>
   <li><strong>Autoria de eventos:</strong> qual conta criou e qual conta editou por último cada evento. Isso não aparece nas páginas.</li>
 </ul>
@@ -53,8 +53,8 @@
 <tr><td>Organizar os coletivos: pedidos de entrada, aprovações e papéis</td><td>Nome, coletivo, papel e situação do pedido</td><td>Execução do serviço (inciso V)</td></tr>
 <tr><td>Publicar e mostrar eventos no calendário</td><td>Dados do evento e a conta que criou ou editou</td><td>Execução do serviço (inciso V)</td></tr>
 <tr><td>Enviar os e-mails da conta</td><td>Nome, e-mail e o conteúdo da mensagem</td><td>Execução do serviço (inciso V)</td></tr>
-<tr><td>Proteger as contas e o site contra invasão e abuso, e investigar falhas</td><td>Senhas erradas e bloqueio, endereço IP nos registros de acesso, contadores temporários, identificação do navegador, hash da senha anterior</td><td>Legítimo interesse (inciso IX)</td></tr>
-<tr><td>Manter o histórico de decisões, para saber depois quem decidiu o quê</td><td>Nome na data da ação, coletivo, ação, data e motivo</td><td>Legítimo interesse (inciso IX)</td></tr>
+<tr><td>Proteger as contas e o site contra invasão e abuso, e investigar falhas</td><td>Tentativas de login erradas e bloqueio, endereço IP nos registros de acesso, contadores temporários, hash da senha anterior</td><td>Legítimo interesse (inciso IX)</td></tr>
+<tr><td>Manter o histórico de decisões, para saber depois quem decidiu o quê</td><td>Nome na data da ação, coletivo, identificadores internos, ação, data, detalhe curto e motivo</td><td>Legítimo interesse (inciso IX)</td></tr>
 <tr><td>Guardar a prova de que você aceitou os Termos de Uso e declarou ter 18 anos ou mais</td><td>Data e hora do aceite e versão dos documentos</td><td>Exercício regular de direitos (inciso VI)</td></tr>
 <tr><td>Responder aos seus pedidos, cumprir a lei e ordens de autoridades e nos defender em processos</td><td>Os dados necessários em cada caso</td><td>Obrigação legal (inciso II) e exercício regular de direitos (inciso VI)</td></tr>
 </tbody>
@@ -66,7 +66,7 @@
 <h2>4. Quem vê os seus dados dentro da Agenda Clubber</h2>
 <ul class="legal__list">
   <li><strong>Seu nome:</strong> o Admin (na fila de aprovações, na lista de contas e no histórico) e os Administradores dos coletivos de que você faz parte ou em que pediu para entrar, que veem a lista de membros com o papel de cada um e os pedidos de entrada. Quem é Membro não vê a lista de membros.</li>
-  <li><strong>Seu e-mail e seu telefone (com a indicação de WhatsApp):</strong> apenas o Admin, no painel de administração e no e-mail que ele recebe quando um cadastro novo espera aprovação. Administradores de coletivos e outros membros não veem.</li>
+  <li><strong>Seu e-mail e seu telefone (com a indicação de WhatsApp):</strong> apenas o Admin, no painel de administração. O e-mail que o Admin recebe quando um cadastro novo espera aprovação traz só um aviso e o link para o painel, sem esses dados. Administradores de coletivos e outros membros não veem.</li>
   <li><strong>Sua senha:</strong> ninguém.</li>
   <li><strong>Eventos:</strong> todas as pessoas com conta aprovada veem todos os eventos, com o nome do coletivo. A página do evento não mostra quem o criou. O que um Administrador escrever nos campos do evento (por exemplo, nomes de artistas) fica visível para todas essas pessoas.</li>
   <li><strong>Nome dos coletivos:</strong> os nomes dos coletivos e produtoras aprovados (menos os congelados pelo Admin) aparecem como sugestão no formulário de cadastro, que é aberto a qualquer pessoa.</li>
@@ -78,9 +78,9 @@
 <ul class="legal__list">
   <li><strong>Oracle Cloud Infrastructure:</strong> hospeda a aplicação e o banco de dados, na região de Vinhedo (SP), no Brasil.</li>
   <li><strong>Cloudflare:</strong> fica na frente do site e encaminha os acessos até o nosso servidor. Por ela passam o seu endereço IP e o tráfego entre o seu navegador e o site. É uma empresa internacional.</li>
-  <li><strong>SMTP2GO:</strong> entrega os e-mails da sua conta. Recebe o endereço do destinatário e o conteúdo de cada mensagem. Fica nos Estados Unidos.</li>
+  <li><strong>SMTP2GO:</strong> entrega os e-mails da sua conta. Recebe o endereço do destinatário e o conteúdo de cada mensagem. É uma empresa da Nova Zelândia, com centros de dados nos Estados Unidos, na Europa e na Austrália.</li>
 </ul>
-<p><strong>Transferência internacional.</strong> Como a SMTP2GO fica nos Estados Unidos e a Cloudflare opera uma rede mundial, o seu endereço de e-mail, o conteúdo dos e-mails, o seu endereço IP e o tráfego do site podem ser tratados fora do Brasil. Isso acontece porque é necessário para entregar o serviço que você pediu (o acesso ao site e os e-mails da conta), dentro das hipóteses de transferência internacional previstas na LGPD (art. 33). O banco de dados fica no Brasil.</p>
+<p><strong>Transferência internacional.</strong> Como a SMTP2GO é uma empresa da Nova Zelândia, com centros de dados em mais de um continente, e a Cloudflare opera uma rede mundial, o seu endereço de e-mail, o conteúdo dos e-mails, o seu endereço IP e o tráfego do site podem ser tratados fora do Brasil. Isso acontece porque é necessário para entregar o serviço que você pediu (o acesso ao site e os e-mails da conta), dentro das hipóteses de transferência internacional previstas na LGPD (art. 33). O banco de dados fica no Brasil.</p>
 <p>Também podemos entregar dados a autoridades quando a lei ou uma ordem judicial exigir.</p>
 <h2>6. E-mails que enviamos</h2>
 <p>Enviamos apenas e-mails ligados à sua conta, pelo endereço <a href="mailto:ignisdev@magalz.space">ignisdev@magalz.space</a>:</p>
@@ -90,9 +90,11 @@
   <li>aviso de que já existe uma conta, quando alguém tenta usar o seu e-mail em um cadastro ou em uma troca de e-mail;</li>
   <li>link para redefinir a senha;</li>
   <li>decisões sobre o seu cadastro, os seus coletivos e os seus pedidos, com o motivo, se quem decidiu escreveu um;</li>
-  <li>lembrete de que a senha está perto de vencer.</li>
+  <li>aviso de que a sua conta foi bloqueada, que diz que você pode escrever para <a href="mailto:ignisdev@magalz.space">ignisdev@magalz.space</a> e não traz o motivo do bloqueio;</li>
+  <li>lembrete de que a senha está perto de vencer;</li>
+  <li>aviso, enviado antes da exclusão, de que a conta será apagada por falta de uso.</li>
 </ul>
-<p>Quando você pede para entrar em um coletivo, os Administradores dele recebem um e-mail com o seu nome e o papel pedido. Quando você confirma o e-mail do cadastro, o Admin recebe um e-mail com o seu nome, e-mail, telefone e coletivos. Quando você faz um pedido em "Meus Coletivos" ou muda o nome de um coletivo, o Admin recebe um e-mail com o seu nome. Esses e-mails ficam na caixa de entrada de quem os recebe.</p>
+<p>Quando você pede para entrar em um coletivo, os Administradores dele recebem um e-mail com o seu nome e o papel pedido. Se o pedido é feito em "Meus Coletivos", o Admin também recebe um e-mail com o seu nome e o papel pedido. Quando você confirma o e-mail do cadastro, o Admin recebe um e-mail que só avisa que há um cadastro novo, com o link para o painel de administração: ele não traz o seu nome, e-mail nem telefone. Quando você pede um coletivo novo ou muda o nome de um coletivo, o Admin recebe um e-mail com o seu nome. Esses e-mails ficam na caixa de entrada de quem os recebe.</p>
 <p>Podemos também enviar, raramente, um aviso sobre o próprio serviço, como uma mudança importante nos Termos de Uso ou neste aviso, ou o encerramento da Agenda Clubber.</p>
 <p>Não enviamos boletins nem propaganda. Os e-mails não têm imagens, pixels nem rastreamento de abertura ou de cliques.</p>
 <h2>7. Cookies e dados no navegador</h2>
@@ -111,12 +113,15 @@
 <tbody>
 <tr><td>Dados da conta (nome, e-mail, telefone, senha em hash, participação em coletivos, data, hora e versão do aceite)</td><td>Enquanto a conta existir</td></tr>
 <tr><td>Cadastro com e-mail não confirmado</td><td>Apagado automaticamente depois de 7 dias</td></tr>
+<tr><td>Cadastro com e-mail confirmado que ainda espera a decisão do Admin</td><td>Apagado automaticamente depois de 30 dias sem decisão</td></tr>
 <tr><td>Cadastro recusado pelo Admin</td><td>A conta é apagada no momento da recusa</td></tr>
+<tr><td>Conta bloqueada pelo Admin</td><td>A conta é apagada 12 meses depois do bloqueio</td></tr>
+<tr><td>Conta sem uso (senha vencida e não trocada)</td><td>A conta é apagada 12 meses depois de a senha vencer sem ser trocada. Enviamos um e-mail de aviso antes</td></tr>
 <tr><td>Sessões de login</td><td>Até 7 dias sem uso ou 30 dias desde o login, o que vier primeiro. Terminam antes se você sair</td></tr>
 <tr><td>Links enviados por e-mail</td><td>Confirmação de cadastro e de novo e-mail: 24 horas. Redefinição de senha: 1 hora. Cada link só funciona uma vez</td></tr>
 <tr><td>E-mails enviados (fila de e-mails)</td><td>30 dias depois do envio. O e-mail que o sistema desistiu de entregar sai 30 dias depois de criado. Um e-mail ainda na fila fica até ser enviado ou até o sistema desistir</td></tr>
 <tr><td>Registros de acesso, com endereço IP</td><td>90 dias</td></tr>
-<tr><td>Histórico de decisões</td><td>Sem prazo definido: fica enquanto a Agenda Clubber existir</td></tr>
+<tr><td>Histórico de decisões</td><td>Cada entrada é apagada 12 meses depois da data dela</td></tr>
 <tr><td>Eventos</td><td>Até serem excluídos por um Administrador do coletivo ou pelo Admin. Eventos passados continuam no calendário</td></tr>
 <tr><td>Cópias de segurança (backups) do banco de dados</td><td>Feitas uma vez por semana e guardadas no próprio servidor, com uma réplica em um segundo servidor da IgnisDev, os dois no Brasil. Mantemos as duas mais recentes; a mais antiga é apagada quando uma nova é feita. Um dado apagado sai das cópias em até 14 dias</td></tr>
 </tbody>
@@ -128,25 +133,25 @@
 <p><strong>O que é apagado:</strong> nome, e-mail, telefone, senha, sessões, links pendentes e a sua participação nos coletivos.</p>
 <p><strong>O que continua:</strong></p>
 <ul class="legal__list">
-  <li>as entradas do histórico de decisões em que você aparece, com o seu nome como era na data de cada ação e o identificador interno da conta apagada (sem e-mail e sem telefone);</li>
+  <li>as entradas do histórico de decisões em que você aparece, com o seu nome como era na data de cada ação e o identificador interno da conta apagada (sem e-mail e sem telefone), até completarem 12 meses da data de cada uma;</li>
   <li>os eventos que você criou: eles pertencem ao coletivo e seguem no calendário, sem ligação com a sua conta;</li>
   <li>os e-mails já enviados, até completarem 30 dias, e os registros de acesso, até completarem 90 dias;</li>
-  <li>os avisos dos seus pedidos de entrada que os Administradores dos coletivos receberam por e-mail, com o seu nome e o papel pedido: ficam na caixa de entrada deles;</li>
+  <li>os avisos dos seus pedidos de entrada que os Administradores dos coletivos e o Admin receberam por e-mail, com o seu nome e o papel pedido: ficam na caixa de entrada deles;</li>
   <li>o que estiver nas cópias de segurança, por até 14 dias.</li>
 </ul>
-<p>Se o seu cadastro for recusado, a conta é apagada na hora, junto com o coletivo novo que você tenha pedido para criar. Fica no histórico o registro da recusa, com o seu nome e o motivo, se houver.</p>
-<p>Se a sua conta for bloqueada pelo Admin, você deixa de conseguir entrar e as sessões abertas são encerradas, mas os dados continuam guardados. Você pode pedir a exclusão por e-mail.</p>
+<p>Se o seu cadastro for recusado, a conta é apagada na hora, junto com o coletivo novo que você tenha pedido para criar. Fica no histórico o registro da recusa, com o seu nome e o motivo, se houver, até completar 12 meses.</p>
+<p>Se a sua conta for bloqueada pelo Admin, você deixa de conseguir entrar, as sessões abertas são encerradas e você recebe um e-mail avisando que a conta foi bloqueada e que você pode escrever para <a href="mailto:ignisdev@magalz.space">ignisdev@magalz.space</a>; esse e-mail não traz o motivo. Os dados continuam guardados até 12 meses depois do bloqueio, quando a conta é apagada. Você pode pedir a exclusão antes, por e-mail.</p>
 <h2>10. Como protegemos os seus dados</h2>
 <ul class="legal__list">
   <li>A senha é guardada só como hash (argon2id). Ela precisa ter pelo menos 8 caracteres, com letra maiúscula, minúscula, número e símbolo, e vence a cada 90 dias.</li>
-  <li>Depois de 5 senhas erradas vindas de um mesmo endereço IP, em qualquer conta, aquele endereço fica bloqueado até completar 15 minutos contados da primeira senha errada. Enquanto o bloqueio vale, ninguém naquele endereço consegue entrar, trocar a senha nem pedir a troca de e-mail, mesmo com a senha certa. O endereço é o IPv4 ou, no IPv6, o bloco /64 da conexão; por isso o bloqueio alcança todas as pessoas que usam a mesma rede (o mesmo wi-fi, por exemplo). Nenhuma conta é bloqueada por senhas erradas. Há limite de tentativas em login, cadastro, pedidos de e-mail, troca de senha e pedidos feitos em "Meus Coletivos".</li>
+  <li>Depois de 5 tentativas de login erradas (e-mail ou senha) vindas de um mesmo endereço IP, em qualquer conta, aquele endereço fica bloqueado até completar 15 minutos contados da primeira tentativa errada. A senha atual errada na troca de senha e na troca de e-mail também conta. Enquanto o bloqueio vale, ninguém naquele endereço consegue entrar, trocar a senha nem pedir a troca de e-mail, mesmo com a senha certa. O endereço é o IPv4 ou, no IPv6, o bloco /64 da conexão; por isso o bloqueio alcança todas as pessoas que usam a mesma rede (o mesmo wi-fi, por exemplo). Nenhuma conta é bloqueada por tentativas erradas. Há limite de tentativas em login, cadastro, pedidos de e-mail, troca de senha, pedidos feitos em "Meus Coletivos" e mudança de nome de coletivo.</li>
   <li>O cookie de sessão só trafega por HTTPS e não pode ser lido por scripts. No banco de dados fica só um hash dele, não o código.</li>
   <li>Os links de confirmação e de redefinição de senha são aleatórios, valem por pouco tempo e só funcionam uma vez. O sistema confere o link por um hash. O link completo existe no e-mail enviado a você e na cópia desse e-mail que fica 30 dias na fila.</li>
   <li>O acesso é controlado: o calendário exige conta aprovada, o painel de administração é só do Admin e a página de gestão de um coletivo é só dos Administradores dele.</li>
   <li>Trocar a senha encerra as outras sessões. Redefinir a senha por e-mail encerra todas.</li>
   <li>A conexão com o serviço de entrega de e-mails é criptografada e autenticada.</li>
   <li>O site não carrega scripts de terceiros.</li>
-  <li>As decisões de administração ficam no histórico.</li>
+  <li>As decisões de administração ficam no histórico por 12 meses.</li>
 </ul>
 <p>Nenhum sistema é totalmente seguro. Se acontecer um incidente de segurança que possa trazer risco ou dano relevante a você, avisaremos você e a Autoridade Nacional de Proteção de Dados (ANPD), como a lei manda.</p>
 <h2>11. Seus direitos</h2>
