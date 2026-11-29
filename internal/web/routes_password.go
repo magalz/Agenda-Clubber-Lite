@@ -21,7 +21,8 @@ const (
 const changeMsgDone = "senha alterada. as outras sessões foram encerradas."
 
 // changeMsgLocked is the alert shown when the client is blocked by wrong passwords.
-const changeMsgLocked = "muitas tentativas de senha incorreta desta conexão. espere 15 minutos."
+// The block lasts until 15 minutes after the first wrong password, hence "até".
+const changeMsgLocked = "muitas tentativas de senha incorreta desta conexão. espere até 15 minutos."
 
 // The verdicts of the history item, the State of the password-history partial.
 const (

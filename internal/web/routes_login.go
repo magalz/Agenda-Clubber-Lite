@@ -27,8 +27,9 @@ type loginView struct {
 }
 
 // loginMsgRejected is the answer to a wrong password and to a blocked client
-// alike, so the block never tells which addresses have an account.
-const loginMsgRejected = "e-mail ou senha incorretos. depois de 5 tentativas erradas, esta conexão espera 15 minutos."
+// alike, so the block never tells which addresses have an account. The block
+// lasts until 15 minutes after the first wrong password, hence "até".
+const loginMsgRejected = "e-mail ou senha incorretos. depois de 5 tentativas erradas, esta conexão espera até 15 minutos."
 
 // loginFailure is what the login page says for one outcome of accounts.Login.
 // The messages never say more than the outcome: only the right password gets
