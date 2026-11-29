@@ -76,7 +76,7 @@ Funcionalidade: Edição de Perfil e Troca de E-mail em Duas Etapas
     Quando digita 10 ou 11 dígitos no campo de telefone ou cola um número com prefixo "+55"
     Então o componente "phoneMask" formata automaticamente o número sem erros de console nem violações de CSP
 
-  @BDD-02-10 @BDR-003 @BDR-001 @UAT-S5-02 @coberto @seguranca
+  @BDD-02-10 @BDR-003 @BDR-001 @UAT-S5-07 @UAT-S4-05 @coberto @seguranca
   Cenário: Troca de e-mail exige a senha atual, recusa senha vazia ou errada sem enfileirar nada e bloqueia a conexão após 5 senhas erradas
     Dado que um usuário ativo está autenticado em "/perfil" e pede a troca para um endereço livre
     Quando envia "POST /perfil/email" com "current_password" vazio

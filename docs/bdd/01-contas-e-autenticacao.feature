@@ -126,9 +126,9 @@ Funcionalidade: Ciclo de Vida de Contas e Política de Autenticação
   @BDD-01-14 @BDR-001 @BDR-002 @UAT-S4-05 @UAT-S4-06 @coberto @seguranca
   Cenário: Bloqueio por conexão após 5 senhas incorretas em 15 minutos, sem bloquear a conta
     Dado que uma conexão (IPv4 ou prefixo /64 do IPv6) ainda não errou nenhuma senha
-    Quando ocorrem 5 senhas incorretas dessa conexão em "POST /entrar" e "POST /senha/trocar", em qualquer conta
+    Quando ocorrem 5 senhas incorretas dessa conexão em "POST /entrar", "POST /senha/trocar" e "POST /perfil/email", em qualquer conta
     Então a conexão é bloqueada por 15 minutos contados da primeira falha, e a conta nunca é bloqueada
-    E durante o bloqueio "/entrar" responde 401 com a mensagem genérica sem Argon2, mesmo com a senha correta, "/senha/trocar" responde 429 antes do Argon2 e "/senha/verificar" responde "pending" sem consultar a conta
+    E durante o bloqueio "/entrar" responde 401 com a mensagem genérica sem Argon2, mesmo com a senha correta, "/senha/trocar" e "/perfil/email" respondem 429 antes do Argon2 e "/senha/verificar" responde "pending" sem consultar a conta
     E outra conexão entra normalmente na mesma conta, e um login bem-sucedido não zera a contagem
     Mas "POST /senha/verificar", erros de campo e senha atual vazia nunca contam como senha incorreta
 
@@ -177,7 +177,7 @@ Funcionalidade: Ciclo de Vida de Contas e Política de Autenticação
     Então a conta nasce com "TermsAcceptedAt" igual ao momento do cadastro e "TermsVersion" "2026-12-01"
     E um e-mail já cadastrado recebe a mesma resposta e não tem o aceite alterado
 
-  @BDD-01-20 @BDR-002 @BDR-007 @UAT-S1-01 @browser @acessibilidade
+  @BDD-01-20 @BDR-002 @BDR-007 @UAT-S1-10 @browser @acessibilidade
   Cenário: Caixa de aceite do cadastro só habilita ao rolar o texto jurídico até o fim
     Dado que um visitante acessa "GET /cadastro" em navegador com JavaScript habilitado
     Quando a página abre
@@ -188,7 +188,7 @@ Funcionalidade: Ciclo de Vida de Contas e Política de Autenticação
     Então "termsAccept" habilita a caixa e esconde a dica, e a caixa continua habilitada mesmo com o texto de volta ao topo
     E o visitante marca a caixa, envia o cadastro e a conta é criada
 
-  @BDD-01-21 @BDR-002 @UAT-S4-01 @browser @acessibilidade
+  @BDD-01-21 @BDR-002 @UAT-S4-02 @browser @acessibilidade
   Cenário: Checklist da página de redefinição de senha marca todos os itens ao digitar uma senha válida
     Dado que um visitante abre "GET /senha/redefinir" com um token em navegador com JavaScript habilitado
     Quando digita a mesma senha válida em "password" e em "password_confirm"

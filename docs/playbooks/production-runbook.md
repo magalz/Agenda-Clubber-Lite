@@ -326,7 +326,8 @@ Falhas conhecidas da partida (o app sai com código 1 e a mensagem nomeia a vari
 | `TRUSTED_PROXY_CIDRS: required with APP_ENV=prod` | variável vazia |
 | `MONGO_URI: must carry directConnection=true` | faltou a opção na URI |
 | `SMTP_HOST: required with APP_ENV=prod` / `SMTP_USERNAME: ...` | SMTP incompleto |
-| `mail sender failed` com `mail: the SMTP username needs a password` (ou `the SMTP port must be from 1 to 65535`) no campo `err` | `SMTP_USERNAME` sem `SMTP_PASSWORD`, ou `SMTP_PORT` inválida; o erro vem antes de abrir o banco (`cmd/agenda/main.go`, `internal/mail/smtp.go`) |
+| `SMTP_PORT: must be a number from 1 to 65535` | `SMTP_PORT` não numérica ou fora de 1 a 65535 (a mensagem sai como `agenda: ...`, antes do log estruturado; `internal/config/config.go`) |
+| `mail sender failed` com `mail: the SMTP username needs a password` no campo `err` | `SMTP_USERNAME` sem `SMTP_PASSWORD`; o erro vem antes de abrir o banco (`cmd/agenda/main.go`, `internal/mail/smtp.go`) |
 | `database failed` com `cannot reach the MongoDB server` no campo `err` | host, usuário, senha ou `authSource` errados na `MONGO_URI` (o ping falha, `internal/store/mongostore/store.go`) |
 | `database failed` com `cannot create the database schema` no campo `err` | o usuário do app não tem o papel `dbAdmin` (`cmd/agenda/main.go`, seção 5.3) |
 
