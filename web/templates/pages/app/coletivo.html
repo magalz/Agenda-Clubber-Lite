@@ -65,7 +65,8 @@
             <details class="reason-form">
               <summary>[✕] recusar com um motivo<span class="sr-only"> {{$name}}</span></summary>
               <label class="label" for="motivo-{{.UserID}}">motivo (opcional)</label>
-              <textarea class="textarea" id="motivo-{{.UserID}}" name="reason" maxlength="500"></textarea>
+              <textarea class="textarea" id="motivo-{{.UserID}}" name="reason" maxlength="500" aria-describedby="motivo-{{.UserID}}-dica"></textarea>
+              {{template "reason-hint" (printf "motivo-%s" .UserID)}}
               <button class="btn btn--sm" type="submit">[✕] RECUSAR<span class="sr-only"> {{$name}}</span></button>
             </details>
           </form>

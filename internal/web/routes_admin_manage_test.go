@@ -325,6 +325,7 @@ func TestMngAccountsListsActiveAndBlocked(t *testing.T) {
 		t.Fatalf("Bia's row has no unblock form:\n%s", bia)
 	}
 	wantAll(t, "Bia's unblock form", form, admHidden("user_id", w.bia.ID), "[→] DESBLOQUEAR", `<span class="sr-only"> Bia Bloqueada</span>`)
+	wantReasonHints(t, "Ana's row", ana)
 	if strings.Contains(bia, "/admin/conta/bloquear") || strings.Contains(form, `name="reason"`) {
 		t.Errorf("a blocked account has a block form:\n%s", bia)
 	}
@@ -458,6 +459,7 @@ func TestMngCollectivesListsTheApprovedOnes(t *testing.T) {
 				// One line says what each checkbox does.
 				"não podem criar nem editar eventos",
 				"ninguém decide pedidos de entrada, promove, rebaixa nem renomeia, e novos pedidos de entrada são recusados")
+			wantReasonHints(t, tt.c.Name+" row", row)
 			if got := mngChecked(t, form, "events_blocked"); got != tt.events {
 				t.Errorf("events_blocked checked = %v, want %v", got, tt.events)
 			}

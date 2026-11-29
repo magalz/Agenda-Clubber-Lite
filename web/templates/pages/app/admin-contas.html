@@ -33,7 +33,8 @@
             <details class="reason-form">
               <summary>[✕] bloquear conta<span class="sr-only"> {{.Name}}</span></summary>
               <label class="label" for="{{.ReasonID}}">motivo (opcional)</label>
-              <textarea class="textarea" id="{{.ReasonID}}" name="reason" maxlength="500"></textarea>
+              <textarea class="textarea" id="{{.ReasonID}}" name="reason" maxlength="500" aria-describedby="{{.ReasonID}}-dica"></textarea>
+              {{template "reason-hint" .ReasonID}}
               <button class="btn btn--sm" type="submit">[✕] BLOQUEAR<span class="sr-only"> {{.Name}}</span></button>
             </details>
           </form>
