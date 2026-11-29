@@ -85,7 +85,7 @@ Funcionalidade: Edição de Perfil e Troca de E-mail em Duas Etapas
     Então o servidor responde 422 com o erro "senha atual incorreta" em "current_password", mantém o e-mail digitado e não devolve a senha ao formulário
     E um endereço livre, um endereço ocupado e o próprio endereço atual recebem a mesma recusa, sem token "change_email" e sem e-mail enfileirado
     Quando a mesma conexão acumula 5 senhas incorretas em 15 minutos e envia a 6ª tentativa em "POST /perfil/email" com a senha certa
-    Então o servidor responde 429 com "muitas tentativas de senha incorreta desta conexão. espere 15 minutos." antes de conferir a senha, e a conta nunca é bloqueada
+    Então o servidor responde 429 com "muitas tentativas de senha incorreta desta conexão. espere até 15 minutos." antes de conferir a senha, e a conta nunca é bloqueada
 
   @BDD-02-11 @BDR-003 @coberto @borda @seguranca
   Cenário: Link de troca de e-mail pedido antes de uma troca ou redefinição de senha é recusado
