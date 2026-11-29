@@ -108,7 +108,7 @@ func setJobIntervals(t *testing.T, daily, cleanup time.Duration) {
 func TestPurgeLoopSurvivesAPanicAndRunsTheNextTick(t *testing.T) {
 	setJobIntervals(t, time.Hour, 10*time.Millisecond)
 	sessions := &panicSessions{}
-	repos := domain.Repos{Sessions: sessions, Tokens: &countTokens{}, Outbox: &fakeOutbox{}}
+	repos := domain.Repos{Sessions: sessions, Tokens: &countTokens{}, Outbox: &fakeOutbox{}, AuditEntries: &fakeAudit{}}
 	var logs jobLogBuf
 	wait := runJob(t, func(ctx context.Context) { purgeLoop(ctx, jobLogger(&logs), repos) })
 
@@ -203,5 +203,57 @@ func TestDailyLoopRunsTheOtherStepWhenOneStepPanics(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// fakeAudit records the cutoff of the audit-entry cleanup and returns a prepared
+// count or error.
+type fakeAudit struct {
+	domain.AuditEntries
+	calls   atomic.Int32
+	cutoff  atomic.Pointer[time.Time]
+	deleted int
+	err     error
+}
+
+func (f *fakeAudit) DeleteBefore(_ context.Context, cutoff time.Time) (int, error) {
+	f.cutoff.Store(&cutoff)
+	f.calls.Add(1)
+	return f.deleted, f.err
+}
+
+// The cleanup deletes the audit entries older than auditRetentionMonths (12
+// calendar months), logs only the count, and a failure of it stops no other step.
+func TestPurgeExpiredDeletesTheAuditEntriesOlderThanTwelveMonths(t *testing.T) {
+	if auditRetentionMonths != 12 {
+		t.Fatalf("auditRetentionMonths = %d, want 12", auditRetentionMonths)
+	}
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	audit := &fakeAudit{deleted: 3}
+	tokens := &fakeTokens{}
+	before := time.Now().UTC()
+	purgeExpired(context.Background(), log, domain.Repos{Sessions: &fakeSessions{}, Tokens: tokens, Outbox: &fakeOutbox{}, AuditEntries: audit})
+	after := time.Now().UTC()
+
+	if audit.calls.Load() != 1 {
+		t.Fatalf("DeleteBefore called %d times, want 1", audit.calls.Load())
+	}
+	cutoff := *audit.cutoff.Load()
+	if lo, hi := before.AddDate(0, -auditRetentionMonths, 0), after.AddDate(0, -auditRetentionMonths, 0); cutoff.Before(lo) || cutoff.After(hi) {
+		t.Errorf("cutoff = %v, want now minus 12 months (between %v and %v)", cutoff, lo, hi)
+	}
+	if want := `level=INFO msg="cleanup: old audit entries removed" count=3`; !strings.Contains(buf.String(), want) {
+		t.Errorf("log = %q, want %q", buf.String(), want)
+	}
+
+	buf.Reset()
+	failing := &fakeAudit{err: errors.New("audit boom")}
+	purgeExpired(context.Background(), log, domain.Repos{Sessions: &fakeSessions{}, Tokens: tokens, Outbox: &fakeOutbox{}, AuditEntries: failing})
+	if !strings.Contains(buf.String(), "audit boom") || strings.Contains(buf.String(), "old audit entries removed") {
+		t.Errorf("log = %q, want the failure logged and no count", buf.String())
+	}
+	if tokens.calls.Load() != 2 {
+		t.Errorf("token purge ran %d times, want 2 (the audit failure stops nothing)", tokens.calls.Load())
 	}
 }

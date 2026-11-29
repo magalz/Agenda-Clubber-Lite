@@ -258,6 +258,10 @@ var cleanupInterval = time.Hour
 // outboxRetention is how long the cleanup keeps a sent or given-up email (BDR-006).
 const outboxRetention = 30 * 24 * time.Hour
 
+// auditRetentionMonths is how many calendar months the cleanup keeps an audit
+// entry (LGPD retention period decided by the PO).
+const auditRetentionMonths = 12
+
 // dailyInterval is how often serve sends password expiry reminders; a variable
 // so a test can shorten it.
 var dailyInterval = 24 * time.Hour
@@ -413,7 +417,8 @@ func purgeLoop(ctx context.Context, log *slog.Logger, repos domain.Repos) {
 }
 
 // purgeExpired deletes the expired sessions, the used or expired tokens and the
-// emails sent or given up more than outboxRetention ago. The three are
+// emails sent or given up more than outboxRetention ago, and the audit entries
+// older than auditRetentionMonths. The four are
 // independent: a failure of one does not skip the others. Each logs the number it
 // removed at Info, also when it is 0, or its failure at Error; a failure caused
 // by the shutdown is not logged.
@@ -422,6 +427,7 @@ func purgeExpired(ctx context.Context, log *slog.Logger, repos domain.Repos) {
 	sessions, sessionsErr := repos.Sessions.DeleteExpired(ctx, now)
 	tokens, tokensErr := repos.Tokens.DeleteExpired(ctx, now)
 	emails, emailsErr := repos.Outbox.DeleteFinishedBefore(ctx, now.Add(-outboxRetention))
+	audit, auditErr := repos.AuditEntries.DeleteBefore(ctx, now.AddDate(0, -auditRetentionMonths, 0))
 	if ctx.Err() != nil {
 		return
 	}
@@ -439,6 +445,11 @@ func purgeExpired(ctx context.Context, log *slog.Logger, repos domain.Repos) {
 		log.Error("cleanup: removing finished emails failed", "err", emailsErr)
 	} else {
 		log.Info("cleanup: finished emails removed", "count", emails)
+	}
+	if auditErr != nil {
+		log.Error("cleanup: removing old audit entries failed", "err", auditErr)
+	} else {
+		log.Info("cleanup: old audit entries removed", "count", audit)
 	}
 }
 

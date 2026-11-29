@@ -1129,7 +1129,7 @@ func TestStartJobsStopWaitsForTheCleanup(t *testing.T) {
 	release := make(chan struct{})
 	var once sync.Once
 	sessions := &fakeSessions{entered: make(chan struct{}, 1), release: release}
-	stop := startTestJobs(t, discardLog(), domain.Repos{Sessions: sessions, Tokens: &fakeTokens{}, Outbox: &fakeOutbox{}}, nil)
+	stop := startTestJobs(t, discardLog(), domain.Repos{Sessions: sessions, Tokens: &fakeTokens{}, Outbox: &fakeOutbox{}, AuditEntries: &fakeAudit{}}, nil)
 	t.Cleanup(func() { once.Do(func() { close(release) }) }) // runs before stop's own cleanup
 	waitFor(t, sessions.entered, "the cleanup to start")
 
@@ -1154,7 +1154,7 @@ func TestStartJobsStopWaitsForTheCleanup(t *testing.T) {
 func TestStartJobsStopGivesUpAfterItsTimeout(t *testing.T) {
 	release := make(chan struct{})
 	sessions := &fakeSessions{entered: make(chan struct{}, 1), release: release}
-	stop := startTestJobs(t, discardLog(), domain.Repos{Sessions: sessions, Tokens: &fakeTokens{}, Outbox: &fakeOutbox{}}, nil)
+	stop := startTestJobs(t, discardLog(), domain.Repos{Sessions: sessions, Tokens: &fakeTokens{}, Outbox: &fakeOutbox{}, AuditEntries: &fakeAudit{}}, nil)
 	t.Cleanup(func() { close(release) }) // runs before stop's own cleanup
 	waitFor(t, sessions.entered, "the cleanup to start")
 
@@ -1175,7 +1175,7 @@ func TestStartJobsCleansUpOnEveryTick(t *testing.T) {
 	sessions := &fakeSessions{err: errors.New("sessions boom")}
 	tokens := &fakeTokens{removed: 3}
 	var buf bytes.Buffer
-	stop := startTestJobs(t, slog.New(slog.NewTextHandler(&buf, nil)), domain.Repos{Sessions: sessions, Tokens: tokens, Outbox: &fakeOutbox{}}, nil)
+	stop := startTestJobs(t, slog.New(slog.NewTextHandler(&buf, nil)), domain.Repos{Sessions: sessions, Tokens: tokens, Outbox: &fakeOutbox{}, AuditEntries: &fakeAudit{}}, nil)
 
 	// A failing session purge must not keep the token purge from running.
 	waitUntil(t, "three runs of the cleanup", func() bool { return sessions.calls.Load() >= 3 && tokens.calls.Load() >= 3 })
@@ -1200,7 +1200,7 @@ func TestStartJobsCleansUpOnEveryTick(t *testing.T) {
 func TestPurgeExpiredLogsEachCountEvenWhenNothingWasRemoved(t *testing.T) {
 	var buf bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&buf, nil))
-	purgeExpired(context.Background(), log, domain.Repos{Sessions: &fakeSessions{}, Tokens: &fakeTokens{}, Outbox: &fakeOutbox{}})
+	purgeExpired(context.Background(), log, domain.Repos{Sessions: &fakeSessions{}, Tokens: &fakeTokens{}, Outbox: &fakeOutbox{}, AuditEntries: &fakeAudit{}})
 	for _, want := range []string{`level=INFO msg="cleanup: expired sessions removed" count=0`, `level=INFO msg="cleanup: expired tokens removed" count=0`} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("log = %q, want %q", buf.String(), want)
@@ -1219,7 +1219,7 @@ func TestPurgeExpiredDeletesTheFinishedEmailsOlderThanThirtyDays(t *testing.T) {
 	outbox := &fakeOutbox{deleted: 4}
 	tokens := &fakeTokens{}
 	before := time.Now().UTC()
-	purgeExpired(context.Background(), log, domain.Repos{Sessions: &fakeSessions{}, Tokens: tokens, Outbox: outbox})
+	purgeExpired(context.Background(), log, domain.Repos{Sessions: &fakeSessions{}, Tokens: tokens, Outbox: outbox, AuditEntries: &fakeAudit{}})
 	after := time.Now().UTC()
 
 	if outbox.deleteCalls.Load() != 1 {
@@ -1235,7 +1235,7 @@ func TestPurgeExpiredDeletesTheFinishedEmailsOlderThanThirtyDays(t *testing.T) {
 
 	buf.Reset()
 	failing := &fakeOutbox{deleteErr: errors.New("outbox boom")}
-	purgeExpired(context.Background(), log, domain.Repos{Sessions: &fakeSessions{}, Tokens: tokens, Outbox: failing})
+	purgeExpired(context.Background(), log, domain.Repos{Sessions: &fakeSessions{}, Tokens: tokens, Outbox: failing, AuditEntries: &fakeAudit{}})
 	if !strings.Contains(buf.String(), "outbox boom") || strings.Contains(buf.String(), "finished emails removed") {
 		t.Errorf("log = %q, want the failure logged and no count", buf.String())
 	}
@@ -1310,7 +1310,7 @@ func TestStartJobsSendsPasswordRemindersDaily(t *testing.T) {
 	store := noStore{}
 	var buf bytes.Buffer
 	stop := startJobs(context.Background(), slog.New(slog.NewTextHandler(&buf, nil)),
-		store, domain.Repos{Sessions: &fakeSessions{}, Tokens: &fakeTokens{}, Outbox: &fakeOutbox{}}, "https://agenda.example", nil)
+		store, domain.Repos{Sessions: &fakeSessions{}, Tokens: &fakeTokens{}, Outbox: &fakeOutbox{}, AuditEntries: &fakeAudit{}}, "https://agenda.example", nil)
 	t.Cleanup(func() { stop(5 * time.Second) })
 
 	awaitPass := func(what string) {
@@ -1429,7 +1429,7 @@ func TestStartJobsPurgesUnconfirmedSignupsDaily(t *testing.T) {
 	store := noStore{}
 	var buf bytes.Buffer
 	stop := startJobs(context.Background(), slog.New(slog.NewTextHandler(&buf, nil)),
-		store, domain.Repos{Sessions: &fakeSessions{}, Tokens: &fakeTokens{}, Outbox: &fakeOutbox{}}, "", nil)
+		store, domain.Repos{Sessions: &fakeSessions{}, Tokens: &fakeTokens{}, Outbox: &fakeOutbox{}, AuditEntries: &fakeAudit{}}, "", nil)
 	t.Cleanup(func() { stop(5 * time.Second) })
 
 	awaitPass := func(what string) {
