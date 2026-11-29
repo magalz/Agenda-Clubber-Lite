@@ -388,13 +388,13 @@ func dailyLoop(ctx context.Context, log *slog.Logger, store domain.Store, origin
 }
 
 // guard runs fn and reports whether it returned. A panic is logged at Error with
-// the job's name, the panic value and the stack, and the caller goes on: a bug in
-// one pass of a job must not take the process down. The value is logged with
-// fmt.Sprint and nothing else of the job's data is.
+// the job's name, the panic value's Go type and the stack, and the caller goes
+// on: a bug in one pass of a job must not take the process down. The value
+// itself is never logged: it may be formatted from personal data.
 func guard(log *slog.Logger, job string, fn func()) (ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Error("job panicked", "job", job, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+			log.Error("job panicked", "job", job, "panic_type", fmt.Sprintf("%T", r), "stack", string(debug.Stack()))
 		}
 	}()
 	fn()

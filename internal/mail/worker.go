@@ -154,12 +154,12 @@ func (w *Worker) deliver(ctx context.Context, m domain.OutboxMessage) (bool, err
 var errSendPanicked = errors.New("mail: send panicked")
 
 // send calls Sender.Send. A panic is logged at Error with the message ID, the
-// panic value and the stack, and counts as a failed send, so one bad message
+// panic value's Go type (never the value) and the stack, and counts as a failed send, so one bad message
 // does not stop the outbox.
 func (w *Worker) send(ctx context.Context, m domain.OutboxMessage) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			w.log().Error("mail: send panicked", "id", m.ID, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+			w.log().Error("mail: send panicked", "id", m.ID, "panic_type", fmt.Sprintf("%T", r), "stack", string(debug.Stack()))
 			err = errSendPanicked
 		}
 	}()
@@ -171,7 +171,7 @@ func (w *Worker) send(ctx context.Context, m domain.OutboxMessage) (err error) {
 func (w *Worker) runGuarded(ctx context.Context) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			w.log().Error("mail: outbox run panicked", "job", "outbox", "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
+			w.log().Error("mail: outbox run panicked", "job", "outbox", "panic_type", fmt.Sprintf("%T", r), "stack", string(debug.Stack()))
 		}
 	}()
 	_, _, err = w.RunOnce(ctx)
